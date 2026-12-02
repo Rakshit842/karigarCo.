@@ -25,6 +25,14 @@ const createProductSchema = z.object({
   stock: z.number().int().min(0).optional(),
 });
 
+const createProductRequestSchema = createProductSchema.extend({
+  images: z.array(z.object({
+    url: z.string().url(),
+    publicId: z.string().optional(),
+    altText: z.string().optional(),
+  })).min(1).max(8),
+});
+
 const updateProductSchema = createProductSchema.partial();
 
 // Public: list published products
@@ -149,7 +157,7 @@ export const createProduct = asyncHandler(async (req: AuthRequest, res: Response
     throw new AppError('Seller account not approved', 403);
   }
 
-  const data = createProductSchema.parse(req.body);
+  const { images, ...data } = createProductRequestSchema.parse(req.body);
   let slug = slugify(data.name);
 
   // Ensure unique slug
@@ -170,6 +178,15 @@ export const createProduct = asyncHandler(async (req: AuthRequest, res: Response
 
     await tx.inventory.create({
       data: { productId: p.id, quantity: data.stock || 0 },
+    });
+
+    await tx.productImage.createMany({
+      data: images.map((image, index) => ({
+        ...image,
+        productId: p.id,
+        sortOrder: index,
+        isPrimary: index === 0,
+      })),
     });
 
     return p;
