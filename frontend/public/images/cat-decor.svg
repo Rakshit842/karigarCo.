@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1e4cc"/><stop offset="1" stop-color="#e1cba5"/></linearGradient></defs>
+<rect width="400" height="400" fill="url(#bg)"/>
+<rect y="310" width="400" height="90" fill="#c9a679"/>
+<rect x="40" y="50" width="130" height="100" fill="#fdfaf5" stroke="#6b4f30" stroke-width="8"/><path d="M40 150 l45 -50 l35 35 l25 -22 l25 37z" fill="#5ea440"/><circle cx="130" cy="82" r="14" fill="#eec45a"/>
+<rect x="215" y="70" width="140" height="10" fill="#6b4f30"/>
+<path d="M240 70 v-30 M330 70 v-30" stroke="#6b4f30" stroke-width="3"/>
+<path d="M250 70 q0 -26 20 -26 q20 0 20 26z" fill="#c04030"/><rect x="300" y="46" width="30" height="24" rx="3" fill="#2d5016"/>
+<!-- plant -->
+<path d="M70 310 l10 -80 h60 l10 80z" fill="#c04030"/><path d="M70 262 h80" stroke="#f4dc9a" stroke-width="4"/>
+<path d="M110 232 q-50 -40 -40 -90 q40 20 40 90 M110 232 q10 -70 50 -90 q10 50 -50 90 M110 232 q-5 -60 5 -100 q22 50 -5 100" fill="#3d7a28"/>
+<!-- lamp & table -->
+<rect x="220" y="255" width="150" height="14" rx="3" fill="#6b4f30"/><path d="M235 269 v45 M355 269 v45" stroke="#6b4f30" stroke-width="8"/>
+<path d="M270 255 v-50" stroke="#9d6b1c" stroke-width="6"/><path d="M240 205 h60 l-12 -50 h-36z" fill="#faefd0"/><circle cx="270" cy="190" r="70" fill="#f4dc9a" opacity=".25"/>
+<ellipse cx="335" cy="245" rx="22" ry="10" fill="#2b5fa8"/><path d="M313 245 q0 -30 22 -30 q22 0 22 30z" fill="#2b5fa8"/></svg>

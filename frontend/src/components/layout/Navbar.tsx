@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Search, ShoppingCart, Heart, User, Menu, X, ChevronDown, LogOut, Package,
 } from 'lucide-react';
@@ -19,9 +19,14 @@ export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuthStore();
   const { cartCount, setCartCount } = useCartStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // On the home page the navbar floats over the hero (same cream surface) until the user scrolls
+  const isHome = pathname === '/';
+  const merged = isHome && !scrolled && !menuOpen && !searchOpen;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
+    onScroll();
     window.addEventListener('scroll', onScroll);
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
@@ -56,7 +61,11 @@ export default function Navbar() {
 
   return (
     <>
-      <header className={`sticky top-0 z-40 transition-all duration-300 bg-[#eeeae0] ${scrolled ? 'shadow-sm border-b border-earth-100' : 'border-b border-earth-100'}`}>
+      <header
+        className={`${isHome ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 transition-all duration-300 border-b ${
+          merged ? 'bg-transparent border-transparent' : 'bg-[#FAF4E8] border-earth-200/60'
+        } ${scrolled ? 'shadow-sm' : ''}`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
 
@@ -144,7 +153,9 @@ export default function Navbar() {
                   )}
                 </div>
               ) : (
-                <Link to="/login" className="hidden sm:flex items-center gap-1 text-sm font-medium text-earth-600 hover:text-forest-600 transition-colors px-3 py-2">
+                <Link to="/login" className={isHome
+                  ? 'hidden sm:flex items-center gap-1.5 text-sm font-medium bg-earth-700 text-cream-50 hover:bg-forest-600 transition-colors rounded-full px-5 py-2.5 ml-1'
+                  : 'hidden sm:flex items-center gap-1 text-sm font-medium text-earth-600 hover:text-forest-600 transition-colors px-3 py-2'}>
                   <User size={18} />
                   <span>Sign in</span>
                 </Link>

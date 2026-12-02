@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import { IMG, useFallback } from '../../config/images';
 
 export default function AboutPage() {
   return (
@@ -8,6 +9,8 @@ export default function AboutPage() {
         <h1 className="section-title">Our Story</h1>
         <p className="section-subtitle">KarigarCo. by Viraasat — built on the belief that craft deserves a future</p>
       </div>
+
+      <img src={IMG.about} data-src={IMG.about} onError={useFallback} alt="Handcrafted pottery, woodwork, brass and textiles from across India" className="w-full h-48 md:h-64 object-cover rounded-2xl shadow-sm mb-8" />
 
       <div className="prose max-w-none">
         <div className="card p-8 mb-8">

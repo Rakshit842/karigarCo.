@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../services/api';
 import { MapPin, CheckCircle } from 'lucide-react';
+import { IMG, useFallback } from '../../config/images';
 
 export default function ArtisansPage() {
   const { data, isLoading } = useQuery({
@@ -14,8 +15,8 @@ export default function ArtisansPage() {
     queryKey: ['sellers', 'public'],
     queryFn: () => api.get('/sellers/profile/meeras-pottery-studio').then(() =>
       // Build a list from known public slugs (in a real app, there'd be a /sellers public endpoint)
-      [{ shopName: "Meera's Pottery Studio", slug: 'meeras-pottery-studio', craftSpecialization: 'Blue Pottery, Ceramics', city: 'Jaipur', state: 'Rajasthan', isVerified: true, logoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80', description: 'Carrying forward three generations of Jaipur blue pottery tradition.' },
-       { shopName: 'Verma Wood Crafts', slug: 'verma-wood-crafts', craftSpecialization: 'Bastar Tribal Woodcraft', city: 'Jagdalpur', state: 'Chhattisgarh', isVerified: true, logoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80', description: 'Master carver preserving ancient tribal woodcraft traditions of Bastar.' }]
+      [{ shopName: "Meera's Pottery Studio", slug: 'meeras-pottery-studio', craftSpecialization: 'Blue Pottery, Ceramics', city: 'Jaipur', state: 'Rajasthan', isVerified: true, logoUrl: IMG.artisanPotter, description: 'Carrying forward three generations of Jaipur blue pottery tradition.' },
+       { shopName: 'Verma Wood Crafts', slug: 'verma-wood-crafts', craftSpecialization: 'Bastar Tribal Woodcraft', city: 'Jagdalpur', state: 'Chhattisgarh', isVerified: true, logoUrl: IMG.artisanWood, description: 'Master carver preserving ancient tribal woodcraft traditions of Bastar.' }]
     ),
   });
 
@@ -30,9 +31,9 @@ export default function ArtisansPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {artisans.map((artisan: any) => (
-          <div key={artisan.slug} className="card overflow-hidden hover:shadow-md transition-shadow">
-            <div className="h-48 overflow-hidden bg-cream-100">
-              <img src={artisan.logoUrl || artisan.coverImageUrl} alt={artisan.shopName} className="w-full h-full object-cover" loading="lazy" />
+          <div key={artisan.slug} className="card overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="h-48 overflow-hidden bg-cream-100 product-img-zoom">
+              <img src={artisan.logoUrl || artisan.coverImageUrl} data-src={artisan.logoUrl} onError={useFallback} alt={artisan.shopName} className="w-full h-full object-cover" loading="lazy" />
             </div>
             <div className="p-5">
               <div className="flex items-center gap-2 mb-1">

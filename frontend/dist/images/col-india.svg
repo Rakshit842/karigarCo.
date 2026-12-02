@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6634a"/><stop offset="1" stop-color="#7a271d"/></linearGradient></defs>
+<rect width="600" height="450" fill="url(#bg)"/>
+<circle cx="300" cy="210" r="170" fill="#faefd0" opacity=".18"/>
+<path d="M120 450 v-230 q0 -40 30 -80 q30 -50 150 -110 q120 60 150 110 q30 40 30 80 v230z" fill="#9b3225"/>
+<path d="M150 450 v-220 q0 -34 24 -66 q28 -44 126 -92 q98 48 126 92 q24 32 24 66 v220z" fill="#faf4e8"/>
+<path d="M180 450 v-210 q0 -26 20 -52 q24 -36 100 -74 q76 38 100 74 q20 26 20 52 v210z" fill="#2d5016"/>
+<circle cx="120" cy="446" r="0" fill="#000"/>
+<path d="M300 135 l12 24 l26 3 l-19 18 l5 26 l-24 -13 l-24 13 l5 -26 l-19 -18 l26 -3z" fill="#d4a853"/>
+<path d="M250 440 v-70 q0 -40 50 -40 q50 0 50 40 v70z" fill="#c04030"/><path d="M250 392 h100" stroke="#f4dc9a" stroke-width="5"/>
+<path d="M300 330 q-14 -26 0 -52 q14 26 0 52z" fill="#ff9d2e"/>
+<path d="M50 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="50" cy="46" r="7" fill="#c04030"/><path d="M100 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="100" cy="72" r="7" fill="#d4a853"/><path d="M150 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="150" cy="46" r="7" fill="#2d5016"/><path d="M200 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="200" cy="72" r="7" fill="#c04030"/><path d="M250 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="250" cy="46" r="7" fill="#d4a853"/><path d="M300 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="300" cy="72" r="7" fill="#2d5016"/><path d="M350 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="350" cy="46" r="7" fill="#c04030"/><path d="M400 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="400" cy="72" r="7" fill="#d4a853"/><path d="M450 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="450" cy="46" r="7" fill="#2d5016"/><path d="M500 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="500" cy="72" r="7" fill="#c04030"/><path d="M550 0 v40" stroke="#d4a853" stroke-width="2"/><circle cx="550" cy="46" r="7" fill="#d4a853"/><path d="M600 0 v66" stroke="#d4a853" stroke-width="2"/><circle cx="600" cy="72" r="7" fill="#2d5016"/></svg>

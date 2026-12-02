@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a4a26"/><stop offset="1" stop-color="#2f2213"/></linearGradient></defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<circle cx="1400" cy="430" r="380" fill="#f4dc9a" opacity=".12"/><circle cx="1400" cy="430" r="260" fill="#f4dc9a" opacity=".12"/>
+<path d="M1050 1080 v-620 q0 -230 350 -230 q350 0 350 230 v620z" fill="#2f2213" opacity=".55"/>
+<path d="M1100 1080 v-600 q0 -190 300 -190 q300 0 300 190 v600z" fill="#f2c98a" opacity=".5"/>
+<rect y="880" width="1920" height="200" fill="#4a3520"/><rect y="872" width="1920" height="14" fill="#2f2213"/>
+<!-- hanging pots -->
+<path d="M1180 0 v110" stroke="#d4a853" stroke-width="3"/><path d="M1150 110 h60 q10 40 -10 54 h-40 q-20 -14 -10 -54z" fill="#c04030"/><path d="M1290 0 v160" stroke="#d4a853" stroke-width="3"/><path d="M1260 160 h60 q10 40 -10 54 h-40 q-20 -14 -10 -54z" fill="#d4a853"/><path d="M1400 0 v210" stroke="#d4a853" stroke-width="3"/><path d="M1370 210 h60 q10 40 -10 54 h-40 q-20 -14 -10 -54z" fill="#2b5fa8"/><path d="M1510 0 v110" stroke="#d4a853" stroke-width="3"/><path d="M1480 110 h60 q10 40 -10 54 h-40 q-20 -14 -10 -54z" fill="#c04030"/><path d="M1620 0 v160" stroke="#d4a853" stroke-width="3"/><path d="M1590 160 h60 q10 40 -10 54 h-40 q-20 -14 -10 -54z" fill="#d4a853"/>
+<!-- big vases -->
+<path d="M1230 880 q-90 -20 -80 -140 q10 -90 70 -120 l-6 -40 h90 l-6 40 q60 30 70 120 q10 120 -80 140z" fill="#2b5fa8"/><path d="M1180 720 q50 26 100 0" stroke="#f4ecd8" stroke-width="7" fill="none"/>
+<path d="M1500 880 v-200 q0 -40 40 -40 h120 q40 0 40 40 v200z" fill="#c04030"/><path d="M1500 740 h200" stroke="#f4dc9a" stroke-width="8"/>
+<path d="M1390 880 v-300 h30 v300z" fill="#8d5a2b"/>
+<path d="M1650 880 q-10 -70 20 -130 q40 40 40 130z" fill="#d4a853"/>
+<!-- wheel -->
+<ellipse cx="1780" cy="880" rx="110" ry="14" fill="#000" opacity=".3"/></svg>

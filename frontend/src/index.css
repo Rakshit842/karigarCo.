@@ -99,3 +99,26 @@
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
+
+/* Jute / burlap fabric background (seamless mirrored tile) */
+.fabric-bg {
+  background-color: #dacdb6;
+  background-image: url('/images/jute.jpg');
+  background-size: 400px auto;
+  background-repeat: repeat;
+}
+
+/* Entrance animation */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up { animation: fade-up 0.8s ease-out both; }
+
+/* Nicer focus + selection */
+::selection { background: #eec45a; color: #2f2213; }
+.card { transition: box-shadow 0.3s ease, transform 0.3s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .skeleton { animation: none; }
+  .product-img-zoom img { transition: none; }
+}
