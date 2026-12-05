@@ -21,6 +21,9 @@ export default function OrderSuccessPage() {
           Order <span className="font-semibold">#{data.orderNumber}</span> has been confirmed.
         </p>
       )}
+      {data?.payment?.method === 'COD' && (
+        <p className="text-earth-500 mb-2">Payment is due when your order arrives.</p>
+      )}
       <p className="text-earth-500 mb-8">
         Our artisans are preparing your handcrafted products. You'll receive an update when your order ships.
       </p>

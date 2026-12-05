@@ -12,10 +12,11 @@ const createOrderSchema = z.object({
   addressId: z.string(),
   couponCode: z.string().optional(),
   notes: z.string().optional(),
+  paymentMethod: z.enum(['RAZORPAY', 'COD']).default('RAZORPAY'),
 });
 
 export const createOrder = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { addressId, couponCode, notes } = createOrderSchema.parse(req.body);
+  const { addressId, couponCode, notes, paymentMethod } = createOrderSchema.parse(req.body);
   const userId = req.user!.id;
 
   // Validate address belongs to user
@@ -28,7 +29,13 @@ export const createOrder = asyncHandler(async (req: AuthRequest, res: Response) 
     include: {
       items: {
         include: {
-          product: { include: { inventory: true, seller: true } },
+          product: {
+            include: {
+              inventory: true,
+              seller: true,
+              images: { where: { isPrimary: true }, take: 1 },
+            },
+          },
         },
       },
     },
@@ -86,10 +93,22 @@ export const createOrder = asyncHandler(async (req: AuthRequest, res: Response) 
         shippingCharge,
         discount,
         total,
+        status: paymentMethod === 'COD' ? 'CONFIRMED' : 'PENDING',
         couponCode: couponCode || null,
         notes,
       },
     });
+
+    if (paymentMethod === 'COD') {
+      await tx.payment.create({
+        data: {
+          orderId: o.id,
+          amount: total,
+          method: 'COD',
+          status: 'PENDING',
+        },
+      });
+    }
 
     // Create order items + reduce stock + create commissions
     for (const item of cart.items) {
@@ -106,7 +125,7 @@ export const createOrder = asyncHandler(async (req: AuthRequest, res: Response) 
           productId: item.productId,
           sellerId: item.product.sellerId,
           productName: item.product.name,
-          productImageUrl: null,
+          productImageUrl: item.product.images[0]?.url || null,
           quantity: item.quantity,
           unitPrice,
           totalPrice,
@@ -188,12 +207,15 @@ export const getOrderDetail = asyncHandler(async (req: AuthRequest, res: Respons
 export const cancelOrder = asyncHandler(async (req: AuthRequest, res: Response) => {
   const order = await prisma.order.findFirst({
     where: { id: req.params.id, userId: req.user!.id },
-    include: { items: true },
+    include: { items: true, payment: true },
   });
   if (!order) throw new AppError('Order not found', 404);
 
   if (!['PENDING', 'CONFIRMED'].includes(order.status)) {
     throw new AppError('Order cannot be cancelled at this stage', 400);
+  }
+  if (order.payment?.status === 'COMPLETED') {
+    throw new AppError('Paid orders cannot be cancelled online', 400);
   }
 
   await prisma.$transaction(async (tx) => {
@@ -207,6 +229,26 @@ export const cancelOrder = asyncHandler(async (req: AuthRequest, res: Response) 
       await tx.inventory.update({
         where: { productId: item.productId },
         data: { reservedQuantity: { decrement: item.quantity } },
+      });
+    }
+
+    if (order.payment?.status === 'PENDING') {
+      await tx.payment.update({
+        where: { orderId: order.id },
+        data: { status: 'FAILED', failureReason: 'Order cancelled' },
+      });
+    }
+
+    const cart = await tx.cart.upsert({
+      where: { userId: order.userId },
+      create: { userId: order.userId },
+      update: {},
+    });
+    for (const item of order.items) {
+      await tx.cartItem.upsert({
+        where: { cartId_productId: { cartId: cart.id, productId: item.productId } },
+        create: { cartId: cart.id, productId: item.productId, quantity: item.quantity },
+        update: { quantity: { increment: item.quantity } },
       });
     }
   });

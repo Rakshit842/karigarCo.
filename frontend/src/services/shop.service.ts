@@ -29,7 +29,12 @@ export const cartService = {
 };
 
 export const orderService = {
-  async createOrder(data: { addressId: string; couponCode?: string; notes?: string }) {
+  async createOrder(data: {
+    addressId: string;
+    couponCode?: string;
+    notes?: string;
+    paymentMethod?: 'RAZORPAY' | 'COD';
+  }) {
     const res = await api.post('/orders', data);
     return res.data.data.order as Order;
   },

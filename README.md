@@ -193,6 +193,10 @@ The frontend will start at `http://localhost:5173`
 
 **Test coupon:** `WELCOME10` — 10% off, minimum order ₹500
 
+### Demo purchase
+
+After running `npm run db:seed`, sign in as the customer above, add an in-stock product to your cart, and proceed to checkout. The seeded delivery address is selected automatically. Cash on Delivery is selected by default and works without payment gateway credentials; choose Pay Online only when valid Razorpay test credentials are configured.
+
 ---
 
 ## API Documentation

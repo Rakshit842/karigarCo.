@@ -203,6 +203,34 @@ async function main() {
   });
   console.log('✅ Customer created: priya@example.com / Customer@123');
 
+  await prisma.address.upsert({
+    where: { id: 'demo-priya-address' },
+    update: {
+      userId: customer.id,
+      fullName: 'Priya Nair',
+      phone: '9876543210',
+      line1: '12, Demo Street',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      pinCode: '560001',
+      country: 'India',
+      isDefault: true,
+    },
+    create: {
+      id: 'demo-priya-address',
+      userId: customer.id,
+      fullName: 'Priya Nair',
+      phone: '9876543210',
+      line1: '12, Demo Street',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      pinCode: '560001',
+      country: 'India',
+      isDefault: true,
+    },
+  });
+  console.log('✅ Demo customer delivery address created');
+
   // ─── PRODUCTS ─────────────────────────────────────────────────
   const potteryCategory = categories.find((c) => c.slug === 'pottery-ceramics')!;
   const woodenCategory = categories.find((c) => c.slug === 'wooden-crafts')!;
@@ -251,6 +279,19 @@ async function main() {
       categoryId: potteryCategory.id,
       imageUrl: 'https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=800',
     },
+    {
+      name: 'Hand-painted Serving Bowl Set',
+      slug: 'hand-painted-serving-bowl-set',
+      description: 'A set of two hand-thrown serving bowls finished with a traditional blue floral design. Each bowl is painted by hand, so small variations make every set unique.',
+      shortDescription: 'Pair of hand-painted Jaipur pottery serving bowls',
+      price: 1650,
+      materials: 'Quartz clay, hand-painted mineral pigments',
+      dimensions: '18cm and 14cm diameter',
+      craftOrigin: 'Jaipur, Rajasthan',
+      tags: ['blue pottery', 'serving bowls', 'hand-painted', 'Jaipur'],
+      categoryId: potteryCategory.id,
+      imageUrl: 'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?w=800',
+    },
   ];
 
   // Products for Verma Wood Crafts
@@ -295,6 +336,19 @@ async function main() {
       tags: ['warli', 'wall art', 'tribal art', 'wood panel', 'traditional'],
       categoryId: artCategory.id,
       imageUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?w=800',
+    },
+    {
+      name: 'Hand-carved Mango Wood Tea Light Holders',
+      slug: 'mango-wood-tea-light-holders',
+      description: 'A pair of hand-carved mango wood tea light holders with a smooth, food-safe oil finish. Natural grain patterns make every pair one of a kind.',
+      shortDescription: 'Pair of hand-carved mango wood candle holders',
+      price: 950,
+      materials: 'Mango wood, natural linseed oil',
+      dimensions: '8cm H × 7cm diameter each',
+      craftOrigin: 'Jagdalpur, Chhattisgarh',
+      tags: ['wood carving', 'tea light', 'home decor', 'handmade'],
+      categoryId: homeDecorCategory.id,
+      imageUrl: 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=800',
     },
   ];
 
@@ -391,7 +445,7 @@ async function main() {
 main()
   .catch((e) => {
     console.error(e);
-    process.exit(1);
+    throw e;
   })
   .finally(async () => {
     await prisma.$disconnect();
