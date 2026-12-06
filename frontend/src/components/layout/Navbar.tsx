@@ -26,7 +26,6 @@ export default function Navbar() {
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
-    onScroll();
     window.addEventListener('scroll', onScroll);
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
@@ -63,7 +62,7 @@ export default function Navbar() {
     <>
       <header
         className={`${isHome ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 transition-all duration-300 border-b ${
-          merged ? 'bg-transparent border-transparent' : 'bg-[#FAF4E8] border-earth-200/60'
+          merged ? 'bg-transparent border-transparent' : 'fabric-bg border-earth-200/60'
         } ${scrolled ? 'shadow-sm' : ''}`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

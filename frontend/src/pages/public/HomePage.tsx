@@ -47,15 +47,14 @@ export default function HomePage() {
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-2 gap-10 lg:gap-6 items-center min-h-[calc(100vh-4rem)] py-10 lg:py-6">
 
           {/* Copy */}
-          <div className="animate-fade-up order-1 pl-4 sm:pl-8 lg:pl-12">
-            <p className="text-xs tracking-[0.25em] uppercase text-earth-500 font-bold mb-5">Directly from India's artisans</p>
-            <h1 className="font-serif text-4xl sm:text-5xl xl:text-6xl font-semibold text-earth-700 leading-[1.1] mb-6">
-              Tradition, <br className="hidden sm:block" />
-              <span className="italic text-forest-600">Crafted</span><br className="hidden sm:block" />
-              <span className="italic text-forest-600">for Today.</span>
+          <div className="animate-fade-up order-1">
+            <p className="text-xs tracking-[0.25em] uppercase text-earth-500 font-semibold mb-5">Directly from India's artisans</p>
+            <h1 className="font-serif text-4xl sm:text-5xl xl:text-6xl font-medium text-earth-700 leading-[1.1] mb-6">
+              Handmade Handicrafts <br className="hidden sm:block" />
+              <span className="italic text-forest-600">of India.</span>
             </h1>
             <p className="text-earth-600 text-base md:text-lg max-w-md leading-relaxed mb-9">
-              Discover India's finest handmade products, directly from the artisans who craft them with generations of skill and passion.
+              Buy directly from local artisans — authentic, handcrafted pieces made with generations of skill, delivered across India.
             </p>
             <div className="flex flex-wrap items-center gap-5">
               <Link to="/shop" className="inline-flex items-center gap-3 bg-earth-700 text-cream-50 hover:bg-forest-600 transition-colors rounded-full pl-7 pr-3 py-3 text-sm font-medium">

@@ -1,13 +1,18 @@
 import { Response } from 'express';
 import { z } from 'zod';
-import { prisma } from '../config/database';
+import { Product, Category, SellerProfile, Review, ProductStatus, SellerStatus } from '../models';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { slugify, getPaginationParams, paginationMeta } from '../utils/helpers';
-import { ProductStatus, SellerStatus } from '@prisma/client';
+import { productJSON, escapeRegex } from '../utils/serializers';
 
-const createProductSchema = z.object({
+const variantSchema = z.object({
+  name: z.string().min(1).max(40),
+  options: z.array(z.string().min(1).max(40)).min(1).max(30),
+});
+
+export const createProductSchema = z.object({
   name: z.string().min(3).max(200),
   description: z.string().min(20),
   shortDescription: z.string().max(300).optional(),
@@ -20,130 +25,114 @@ const createProductSchema = z.object({
   weight: z.number().optional(),
   craftOrigin: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  variants: z.array(variantSchema).optional(),
   isMadeToOrder: z.boolean().optional(),
   processingDays: z.number().int().optional(),
   stock: z.number().int().min(0).optional(),
 });
 
-const createProductRequestSchema = createProductSchema.extend({
-  images: z.array(z.object({
-    url: z.string().url(),
-    publicId: z.string().optional(),
-    altText: z.string().optional(),
-  })).min(1).max(8),
-});
+export const updateProductSchema = createProductSchema.partial();
 
-const updateProductSchema = createProductSchema.partial();
+/** Slug from the product name; appends a timestamp if another product already uses it. */
+export const buildUniqueSlug = async (name: string, excludeId?: string): Promise<string> => {
+  let slug = slugify(name) || `product-${Date.now()}`;
+  const filter: Record<string, unknown> = { slug };
+  if (excludeId) filter._id = { $ne: excludeId };
+  if (await Product.exists(filter)) slug = `${slug}-${Date.now()}`;
+  return slug;
+};
+
+const assertCategory = async (categoryId: string) => {
+  const ok = await Category.exists({ _id: categoryId });
+  if (!ok) throw new AppError('Category not found', 400);
+};
 
 // Public: list published products
 export const listProducts = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { page, limit, skip } = getPaginationParams(req.query);
-  const { search, categoryId, minPrice, maxPrice, sellerId, sort, featured } = req.query;
+  const { search, categoryId, categorySlug, minPrice, maxPrice, sellerId, sort, featured, inStock } = req.query;
 
-  const where: any = { status: ProductStatus.PUBLISHED };
+  const where: Record<string, any> = { status: ProductStatus.PUBLISHED };
   if (search) {
-    where.OR = [
-      { name: { contains: String(search), mode: 'insensitive' } },
-      { description: { contains: String(search), mode: 'insensitive' } },
-      { tags: { has: String(search) } },
-    ];
+    const rx = new RegExp(escapeRegex(String(search)), 'i');
+    where.$or = [{ name: rx }, { description: rx }, { tags: rx }];
   }
-  if (categoryId) where.categoryId = String(categoryId);
+
+  if (categoryId || categorySlug) {
+    let cat: any = null;
+    if (categoryId) cat = await Category.findById(String(categoryId)).select('_id');
+    else cat = await Category.findOne({ slug: String(categorySlug) }).select('_id');
+    if (!cat) {
+      return res.json({ success: true, data: { products: [], meta: paginationMeta(0, page, limit) } });
+    }
+    const children = await Category.find({ parentId: cat._id }).select('_id');
+    where.categoryId = { $in: [cat._id, ...children.map((c) => c._id)] };
+  }
   if (sellerId) where.sellerId = String(sellerId);
   if (featured === 'true') where.isFeatured = true;
+  if (inStock === 'true') where['inventory.quantity'] = { $gt: 0 };
   if (minPrice || maxPrice) {
     where.price = {
-      ...(minPrice && { gte: parseFloat(String(minPrice)) }),
-      ...(maxPrice && { lte: parseFloat(String(maxPrice)) }),
+      ...(minPrice && { $gte: parseFloat(String(minPrice)) }),
+      ...(maxPrice && { $lte: parseFloat(String(maxPrice)) }),
     };
   }
 
-  let orderBy: any = { createdAt: 'desc' };
-  if (sort === 'price_asc') orderBy = { price: 'asc' };
-  else if (sort === 'price_desc') orderBy = { price: 'desc' };
-  else if (sort === 'newest') orderBy = { createdAt: 'desc' };
+  let sortBy: Record<string, 1 | -1> = { createdAt: -1 };
+  if (sort === 'price_asc') sortBy = { price: 1 };
+  else if (sort === 'price_desc') sortBy = { price: -1 };
 
   const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      include: {
-        images: { where: { isPrimary: true }, take: 1 },
-        seller: { select: { shopName: true, slug: true, isVerified: true } },
-        category: { select: { name: true, slug: true } },
-        inventory: { select: { quantity: true } },
-        reviews: { select: { rating: true } },
-      },
-      orderBy,
-      skip,
-      take: limit,
-    }),
-    prisma.product.count({ where }),
+    Product.find(where)
+      .populate('seller', 'shopName slug isVerified')
+      .populate('category', 'name slug')
+      .populate('reviews', 'rating')
+      .sort(sortBy)
+      .skip(skip)
+      .limit(limit),
+    Product.countDocuments(where),
   ]);
 
-  const productsWithRating = products.map((p) => {
-    const ratings = p.reviews.map((r) => r.rating);
-    return {
-      ...p,
-      avgRating: ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null,
-      reviewCount: ratings.length,
-      reviews: undefined,
-    };
+  res.json({
+    success: true,
+    data: {
+      products: products.map((p) => productJSON(p, { primaryOnly: true, withRating: true })),
+      meta: paginationMeta(total, page, limit),
+    },
   });
-
-  res.json({ success: true, data: { products: productsWithRating, meta: paginationMeta(total, page, limit) } });
 });
 
 // Public: get single product
 export const getProduct = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { slug } = req.params;
-  const product = await prisma.product.findUnique({
-    where: { slug },
-    include: {
-      images: { orderBy: { sortOrder: 'asc' } },
-      seller: {
-        select: {
-          id: true, shopName: true, slug: true, description: true,
-          artisanStory: true, craftSpecialization: true, isVerified: true,
-          city: true, state: true, logoUrl: true,
-        },
-      },
-      category: true,
-      inventory: true,
-      reviews: {
-        include: {
-          user: { select: { firstName: true, lastName: true, avatarUrl: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      },
-    },
-  });
+  const product = await Product.findOne({ slug: req.params.slug })
+    .populate('seller', 'shopName slug description artisanStory craftSpecialization isVerified city state logoUrl')
+    .populate('category');
 
   if (!product || product.status !== ProductStatus.PUBLISHED) {
     throw new AppError('Product not found', 404);
   }
 
-  const ratings = product.reviews.map((r) => r.rating);
-  const avgRating = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null;
+  const allReviews = await Review.find({ productId: product._id })
+    .populate('user', 'firstName lastName avatarUrl')
+    .sort({ createdAt: -1 });
 
-  // Related products
-  const related = await prisma.product.findMany({
-    where: {
-      categoryId: product.categoryId,
-      status: ProductStatus.PUBLISHED,
-      id: { not: product.id },
-    },
-    include: {
-      images: { where: { isPrimary: true }, take: 1 },
-      seller: { select: { shopName: true, slug: true } },
-      inventory: { select: { quantity: true } },
-    },
-    take: 6,
-  });
+  const json = productJSON(product, { withRating: false });
+  json.reviews = allReviews.slice(0, 20).map((r) => r.toJSON());
+  const n = allReviews.length;
+  json.avgRating = n ? (allReviews.reduce((a, r) => a + r.rating, 0) / n).toFixed(1) : null;
+  json.reviewCount = n;
+
+  const relatedDocs = await Product.find({
+    categoryId: product.categoryId,
+    status: ProductStatus.PUBLISHED,
+    _id: { $ne: product._id },
+  })
+    .populate('seller', 'shopName slug')
+    .limit(6);
 
   res.json({
     success: true,
-    data: { product: { ...product, avgRating, reviewCount: ratings.length }, related },
+    data: { product: json, related: relatedDocs.map((p) => productJSON(p, { primaryOnly: true })) },
   });
 });
 
@@ -152,133 +141,97 @@ export const createProduct = asyncHandler(async (req: AuthRequest, res: Response
   const sellerId = req.user!.sellerId;
   if (!sellerId) throw new AppError('Seller profile not found', 404);
 
-  const seller = await prisma.sellerProfile.findUnique({ where: { id: sellerId } });
+  const seller = await SellerProfile.findById(sellerId);
   if (!seller || seller.status !== SellerStatus.APPROVED) {
     throw new AppError('Seller account not approved', 403);
   }
 
-  const { images, ...data } = createProductRequestSchema.parse(req.body);
-  let slug = slugify(data.name);
+  const { stock, ...data } = createProductSchema.parse(req.body);
+  await assertCategory(data.categoryId);
+  const slug = await buildUniqueSlug(data.name);
 
-  // Ensure unique slug
-  const existing = await prisma.product.findUnique({ where: { slug } });
-  if (existing) slug = `${slug}-${Date.now()}`;
-
-  const product = await prisma.$transaction(async (tx) => {
-    const p = await tx.product.create({
-      data: {
-        ...data,
-        price: data.price,
-        comparePrice: data.comparePrice,
-        slug,
-        sellerId,
-        status: ProductStatus.PENDING_APPROVAL,
-      },
-    });
-
-    await tx.inventory.create({
-      data: { productId: p.id, quantity: data.stock || 0 },
-    });
-
-    await tx.productImage.createMany({
-      data: images.map((image, index) => ({
-        ...image,
-        productId: p.id,
-        sortOrder: index,
-        isPrimary: index === 0,
-      })),
-    });
-
-    return p;
+  const product = await Product.create({
+    ...data,
+    slug,
+    sellerId,
+    status: ProductStatus.PENDING_APPROVAL,
+    inventory: { quantity: stock || 0, reservedQuantity: 0, lowStockAlert: 5 },
   });
 
   res.status(201).json({ success: true, data: { product } });
 });
 
-// Seller: update product
+// Seller: update product (goes back to review)
 export const updateProduct = asyncHandler(async (req: AuthRequest, res: Response) => {
   const sellerId = req.user!.sellerId;
   if (!sellerId) throw new AppError('Seller profile not found', 404);
 
-  const { id } = req.params;
-  const product = await prisma.product.findFirst({ where: { id, sellerId } });
+  const product = await Product.findOne({ _id: req.params.id, sellerId });
   if (!product) throw new AppError('Product not found', 404);
 
-  const data = updateProductSchema.parse(req.body);
-  let slug = product.slug;
-  if (data.name) {
-    slug = slugify(data.name);
-    const conflict = await prisma.product.findFirst({ where: { slug, id: { not: id } } });
-    if (conflict) slug = `${slug}-${Date.now()}`;
-  }
+  const { stock, ...data } = updateProductSchema.parse(req.body);
+  if (data.categoryId) await assertCategory(data.categoryId);
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const p = await tx.product.update({
-      where: { id },
-      data: { ...data, slug, status: ProductStatus.PENDING_APPROVAL },
-    });
-    if (data.stock !== undefined) {
-      await tx.inventory.upsert({
-        where: { productId: id },
-        update: { quantity: data.stock },
-        create: { productId: id, quantity: data.stock },
-      });
-    }
-    return p;
-  });
+  const update: Record<string, any> = { ...data, status: ProductStatus.PENDING_APPROVAL };
+  if (data.name) update.slug = await buildUniqueSlug(data.name, String(product._id));
+  if (stock !== undefined) update['inventory.quantity'] = stock;
 
+  const updated = await Product.findByIdAndUpdate(product._id, { $set: update }, { new: true, runValidators: true });
   res.json({ success: true, data: { product: updated } });
 });
 
-// Seller: delete product
+// Seller: delete product (archive - keeps order history intact)
 export const deleteProduct = asyncHandler(async (req: AuthRequest, res: Response) => {
   const sellerId = req.user!.sellerId;
   if (!sellerId) throw new AppError('Seller profile not found', 404);
 
-  const { id } = req.params;
-  const product = await prisma.product.findFirst({ where: { id, sellerId } });
+  const product = await Product.findOne({ _id: req.params.id, sellerId });
   if (!product) throw new AppError('Product not found', 404);
 
-  await prisma.product.update({ where: { id }, data: { status: ProductStatus.ARCHIVED } });
+  product.status = ProductStatus.ARCHIVED;
+  await product.save();
   res.json({ success: true, message: 'Product archived' });
 });
 
-// Add product image
+// Seller: add product image (first image becomes primary)
 export const addProductImage = asyncHandler(async (req: AuthRequest, res: Response) => {
   const sellerId = req.user!.sellerId;
   if (!sellerId) throw new AppError('Seller profile not found', 404);
 
-  const { productId } = req.params;
-  const product = await prisma.product.findFirst({ where: { id: productId, sellerId } });
+  const product = await Product.findOne({ _id: req.params.productId, sellerId });
   if (!product) throw new AppError('Product not found', 404);
 
-  const { url, publicId, altText, isPrimary } = req.body;
+  const { url, publicId, altText, isPrimary } = z
+    .object({
+      url: z.string().url(),
+      publicId: z.string().optional(),
+      altText: z.string().optional(),
+      isPrimary: z.boolean().optional(),
+    })
+    .parse(req.body);
 
-  if (isPrimary) {
-    await prisma.productImage.updateMany({
-      where: { productId },
-      data: { isPrimary: false },
-    });
-  }
+  const makePrimary = !!isPrimary || product.images.length === 0;
+  if (makePrimary) product.images.forEach((i) => { i.isPrimary = false; });
 
-  const image = await prisma.productImage.create({
-    data: { productId, url, publicId, altText, isPrimary: isPrimary || false },
-  });
+  product.images.push({ url, publicId, altText, isPrimary: makePrimary, sortOrder: product.images.length } as any);
+  await product.save();
 
+  const image = product.images[product.images.length - 1];
   res.status(201).json({ success: true, data: { image } });
 });
 
-// Delete product image
+// Seller: delete product image
 export const deleteProductImage = asyncHandler(async (req: AuthRequest, res: Response) => {
   const sellerId = req.user!.sellerId;
   if (!sellerId) throw new AppError('Seller profile not found', 404);
 
-  const { imageId } = req.params;
-  const image = await prisma.productImage.findFirst({
-    where: { id: imageId, product: { sellerId } },
-  });
-  if (!image) throw new AppError('Image not found', 404);
+  const product = await Product.findOne({ 'images._id': req.params.imageId, sellerId });
+  if (!product) throw new AppError('Image not found', 404);
 
-  await prisma.productImage.delete({ where: { id: imageId } });
+  const removed = product.images.find((i) => String(i._id) === req.params.imageId);
+  product.images = product.images.filter((i) => String(i._id) !== req.params.imageId) as any;
+  if (removed?.isPrimary && product.images.length) product.images[0].isPrimary = true;
+  await product.save();
+
   res.json({ success: true, message: 'Image deleted' });
 });

@@ -2,422 +2,366 @@
 
 > **"Crafted by hands. Rooted in heritage."**
 
-A complete, production-oriented full-stack e-commerce marketplace connecting India's traditional artisans with customers looking for authentic, handmade products.
+Capstone project: **E-Commerce Platform** (Project 3 of the Full-Stack Web Development handbook) — a marketplace where customers discover handmade products from Indian artisans, manage a cart, check out, pay with a clearly-labelled test payment and track orders, while admins (and optional sellers) manage the store.
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 18 + Vite + TypeScript, Tailwind CSS, React Router, React Query, Zustand, react-hook-form + zod |
+| Backend | Node.js + Express + TypeScript (REST API), zod validation, centralized error handling |
+| Database | **MongoDB with Mongoose** (works with local MongoDB or MongoDB Atlas) |
+| Auth | JWT access token (Bearer header or httpOnly cookie), **bcrypt** password hashing, role-based access control |
+| Payments | **Mock payment (default, clearly labelled TEST MODE)**, Cash on delivery, optional Razorpay sandbox |
+| Tools | Git/GitHub, Postman or the built-in Swagger UI (`/api-docs`), VS Code |
 
 ---
 
-## Table of Contents
+## 1. Roles & features (handbook Project 3 checklist)
 
-- [Overview](#overview)
-- [Architecture](#architecture)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Database Setup](#database-setup)
-  - [Backend Setup](#backend-setup)
-  - [Frontend Setup](#frontend-setup)
-- [Environment Variables](#environment-variables)
-- [Seed Credentials](#seed-credentials)
-- [API Documentation](#api-documentation)
-- [Project Structure](#project-structure)
-- [Feature Checklist](#feature-checklist)
-- [Integration Configuration](#integration-configuration)
-- [Deployment](#deployment)
-- [Security Notes](#security-notes)
+Roles: **Customer**, **Admin**, and optional **Seller** (artisan shops, approved by the admin).
+
+| Handbook module | Where it lives |
+|---|---|
+| Authentication & profiles — register / login / logout, saved addresses, role-protected admin area | `/api/auth/*`, `/api/users/*`, role middleware in `backend/src/middleware/auth.middleware.ts` |
+| Product catalogue — listing, categories, search, filters, sorting, images, stock status | `GET /api/products` (`search`, `categoryId`/`categorySlug`, `minPrice`, `maxPrice`, `sort`, `featured`, `page`, `limit`) |
+| Product details — gallery, description, price, **variants (size/colour)**, stock, reviews | `GET /api/products/:slug` |
+| Cart & wishlist — add/update/remove, quantity, subtotal, wishlist, **cart persisted per user** | `/api/cart/*`, `/api/wishlist/*` |
+| Checkout & address — select/add address, order summary, shipping, coupon, **stock validated before order** | `POST /api/orders` |
+| Payment simulation — **labelled mock payment** (never collects card data) | `POST /api/payments/mock/pay` |
+| Order management — create, history, detail, status tracking (Placed → Confirmed → Shipped → Delivered / Cancelled) | `/api/orders/*`, `/api/admin/orders/*` |
+| Admin inventory & reports — add/edit/delete products, categories, stock, orders, **sales dashboard** | `/api/admin/*` (incl. `GET /api/admin/reports/sales`) |
+
+**Order status mapping:** Placed = `PENDING`, Confirmed = `CONFIRMED`, Shipped = `SHIPPED`, Delivered = `DELIVERED`, Cancelled = `CANCELLED` (the marketplace also uses `PROCESSING`).
+
+### End-to-end workflow
+
+```
+Admin adds categories & products ─▶ customer registers / logs in ─▶ searches & opens a product
+   ─▶ picks variant, adds to cart / wishlist ─▶ selects address ─▶ checks out
+   ─▶ completes the (test) payment ─▶ order is CONFIRMED and stock is reduced
+   ─▶ admin / seller moves it PROCESSING ─▶ SHIPPED ─▶ DELIVERED ─▶ customer tracks it and reviews the product
+```
+
+Stock rules: stock is **reserved** when an order is placed, **committed** when payment succeeds (COD commits immediately) and **released / restocked** when the order is cancelled or payment fails. The logic lives in `backend/src/utils/stock.ts` and `orderFlow.ts`.
 
 ---
 
-## Overview
+## 2. Getting started
 
-KarigarCo. is an open marketplace with controlled seller onboarding. It supports:
+### Prerequisites
+- Node.js 18+ and npm
+- MongoDB: a local server (`mongodb://127.0.0.1:27017`) **or** a free MongoDB Atlas cluster
 
-- **Customers**: Browse, search, wishlist, cart, checkout, track orders
-- **Artisan Sellers**: Complete dashboard — products, orders, inventory, earnings
-- **Administrators**: Platform management — sellers, products, orders, commissions
+### Backend
+
+```bash
+cd backend
+npm install
+cp .env.example .env        # then edit .env (see variable names below)
+npm run db:seed             # demo data + demo accounts (npm run db:reset wipes and re-seeds)
+npm run dev                 # API on http://localhost:5000  (Swagger: /api-docs)
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+cp .env.example .env        # set VITE_API_URL if the API is not on http://localhost:5000/api
+npm run dev                 # http://localhost:5173
+```
+
+### Verify everything works (optional)
+
+With the API running on a seeded database:
+
+```bash
+cd backend
+API=http://localhost:5000 node scripts/e2e.mjs
+```
+
+The script exercises ~90 checks: auth, role access, catalogue, cart, checkout, mock payment, stock, admin and seller flows, validation and ownership rules.
 
 ---
 
-## Architecture
+## 3. Environment variables
+
+Never commit `.env` (it is git-ignored). Names only — see `backend/.env.example`:
+
+| Variable | Purpose | Required |
+|---|---|---|
+| `PORT`, `NODE_ENV` | server port / mode | yes |
+| `MONGODB_URI` | MongoDB connection string (local or Atlas `mongodb+srv://…`) | **yes** |
+| `JWT_SECRET`, `JWT_EXPIRES_IN` | access-token signing secret and lifetime | **yes** |
+| `FRONTEND_URL` | CORS origin and links in emails | yes |
+| `PAYMENT_MODE` | `MOCK` (default, test payment) or `RAZORPAY` | no |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | only when `PAYMENT_MODE=RAZORPAY` (sandbox keys) | no |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | product/profile image uploads | no |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | order / verification emails (failures never block a request) | no |
+| `DEFAULT_COMMISSION_RATE` | marketplace commission % for sellers | no |
+| `AUTH_RATE_LIMIT_MAX` | login/register attempts per 15 min per IP (default 10) | no |
+
+Frontend: `VITE_API_URL`.
+
+---
+
+## 4. Demo credentials (created by `npm run db:seed`)
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@karigarco.in` | `Admin@123456` |
+| Customer | `priya@example.com` | `Customer@123` |
+| Seller | `meera.pottery@karigarco.in` | `Seller@123456` |
+| Seller | `raju.woodcraft@karigarco.in` | `Seller@123456` |
+
+Coupon: `WELCOME10` (10 % off, min ₹500, max ₹300). The seed also creates 7 categories, 6 products (some with size/colour variants), an address, two orders and a review so every dashboard has data.
+
+---
+
+## 5. Database design (MongoDB / Mongoose)
+
+Models live in `backend/src/models/`. Related data that is always read together is **embedded**; everything else uses **references** (`ObjectId`).
+
+| Collection | Key fields | Relationships |
+|---|---|---|
+| `users` | email (unique), passwordHash (bcrypt, never returned), role, firstName, lastName, phone, isActive | 1 ↔ 0..1 `sellerprofiles`; 1 ↔ many addresses / orders |
+| `sellerprofiles` | userId, shopName, slug, status, commissionRate, `verificationDocs[]` (embedded) | ref `users` |
+| `categories` | name, slug (unique), parentId, sortOrder, isActive | self-reference (sub-categories) |
+| `products` | name, slug, price, status, tags, **`variants[]`** (embedded), **`images[]`** (embedded), **`inventory`** {quantity, reservedQuantity, lowStockAlert} (embedded) | refs `categories`, `sellerprofiles` |
+| `carts` | userId (unique), **`items[]`** {productId, quantity, selectedVariants} (embedded) | ref `users`, `products` |
+| `wishlists` | userId (unique), `items[]` {productId} | ref `users`, `products` |
+| `addresses` | userId, fullName, phone, line1, city, state, pinCode | ref `users` |
+| `orders` | orderNumber, userId, status, subtotal, shippingCharge, discount, total, **`address`** (snapshot), **`items[]`** (snapshot: name, price, qty, status, tracking) | ref `users`, `products`, `sellerprofiles` |
+| `payments` | orderId (unique), amount, method (`MOCK`/`COD`/`RAZORPAY`), status, gateway reference ids — **no card data** | ref `orders` |
+| `commissions` | orderId, orderItemId, sellerId, gross / commission / net amounts | ref `orders`, `sellerprofiles` |
+| `reviews` | productId, userId, rating 1-5, isVerified — unique per (product, user) | ref `products`, `users` |
+| `coupons`, `notifications`, `supporttickets`, `newslettersubscribers`, `homepagebanners`, `sellersettlements` | supporting data | |
+| `auditlogs` | userId, action, entity, entityId, metadata, createdAt | ref `users` |
+
+Why embed? An order keeps a **snapshot** of the address and items (past orders never change when a product is edited), and a product keeps its stock inside the same document so "check stock + reserve it" is one atomic update — no multi-document transactions are needed (so it works on a plain local MongoDB).
+
+---
+
+## 6. API reference
+
+Base URL: `http://localhost:5000`. All responses are JSON: `{ "success": true, "data": … }` or `{ "success": false, "message": "…", "errors": […] }`.
+Status codes: `200/201` ok · `400` validation · `401` not logged in · `402` test payment failed · `403` wrong role · `404` not found · `409` duplicate · `429` rate limited · `500` server error.
+Interactive docs: **`/api-docs`** (Swagger UI). Access column: *Public*, *Logged in* (any account), or the role(s) required — enforced in the backend, not only by hiding buttons in the UI.
+
+
+#### Authentication
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/auth/register` | Public |
+| POST | `/api/auth/login` | Public |
+| POST | `/api/auth/logout` | Public |
+| GET | `/api/auth/verify-email` | Public |
+| POST | `/api/auth/forgot-password` | Public |
+| POST | `/api/auth/reset-password` | Public |
+| GET | `/api/auth/me` | Logged in |
+
+#### Customer account (profile, addresses, orders, notifications)
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/users/profile` | Logged in |
+| PATCH | `/api/users/profile` | Logged in |
+| POST | `/api/users/change-password` | Logged in |
+| GET | `/api/users/addresses` | Logged in |
+| POST | `/api/users/addresses` | Logged in |
+| PATCH | `/api/users/addresses/:id` | Logged in |
+| DELETE | `/api/users/addresses/:id` | Logged in |
+| GET | `/api/users/orders` | Logged in |
+| GET | `/api/users/orders/:id` | Logged in |
+| GET | `/api/users/wishlist` | Logged in |
+| GET | `/api/users/notifications` | Logged in |
+| PATCH | `/api/users/notifications/:id/read` | Logged in |
+
+#### Products (catalogue)
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/products` | Public |
+| GET | `/api/products/:slug` | Public |
+| POST | `/api/products` | SELLER |
+| PATCH | `/api/products/:id` | SELLER |
+| DELETE | `/api/products/:id` | SELLER |
+| POST | `/api/products/:productId/images` | SELLER |
+| DELETE | `/api/products/images/:imageId` | SELLER |
+
+#### Categories
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/categories` | Public |
+| GET | `/api/categories/:slug` | Public |
+| POST | `/api/categories` | ADMIN |
+| PATCH | `/api/categories/:id` | ADMIN |
+| DELETE | `/api/categories/:id` | ADMIN |
+
+#### Cart
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/cart` | Logged in |
+| POST | `/api/cart/items` | Logged in |
+| PATCH | `/api/cart/items/:id` | Logged in |
+| DELETE | `/api/cart/items/:id` | Logged in |
+| DELETE | `/api/cart` | Logged in |
+
+#### Wishlist
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/wishlist` | Logged in |
+| POST | `/api/wishlist` | Logged in |
+| DELETE | `/api/wishlist/:productId` | Logged in |
+
+#### Orders
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/orders` | Logged in |
+| GET | `/api/orders` | Logged in |
+| GET | `/api/orders/:id` | Logged in |
+| POST | `/api/orders/:id/cancel` | Logged in |
+
+#### Payments (test payment / Razorpay sandbox)
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/payments/webhook` | Public |
+| GET | `/api/payments/config` | Public |
+| POST | `/api/payments/mock/pay` | Logged in |
+| GET | `/api/payments/order/:orderId` | Logged in |
+| POST | `/api/payments/create-order` | Logged in |
+| POST | `/api/payments/verify` | Logged in |
+
+#### Reviews
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/reviews/product/:productId` | Public |
+| POST | `/api/reviews` | Logged in |
+| DELETE | `/api/reviews/:id` | Logged in |
+
+#### Seller (optional role)
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/sellers/profile/:slug` | Public |
+| POST | `/api/sellers/apply` | Logged in |
+| GET | `/api/sellers/dashboard` | SELLER |
+| GET | `/api/sellers/me` | SELLER |
+| PATCH | `/api/sellers/profile` | SELLER |
+| GET | `/api/sellers/products` | SELLER |
+| GET | `/api/sellers/orders` | SELLER |
+| PATCH | `/api/sellers/orders/items/:id/status` | SELLER |
+| GET | `/api/sellers/earnings` | SELLER |
+| GET | `/api/sellers/inventory` | SELLER |
+| POST | `/api/sellers/inventory/update` | SELLER |
+
+#### Admin
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/admin/dashboard` | ADMIN |
+| GET | `/api/admin/reports/sales` | ADMIN |
+| GET | `/api/admin/sellers` | ADMIN |
+| PATCH | `/api/admin/sellers/:id/status` | ADMIN |
+| GET | `/api/admin/products` | ADMIN |
+| POST | `/api/admin/products` | ADMIN |
+| GET | `/api/admin/products/:id` | ADMIN |
+| PATCH | `/api/admin/products/:id` | ADMIN |
+| DELETE | `/api/admin/products/:id` | ADMIN |
+| PATCH | `/api/admin/products/:id/approval` | ADMIN |
+| PATCH | `/api/admin/products/:id/featured` | ADMIN |
+| PATCH | `/api/admin/products/:id/stock` | ADMIN |
+| POST | `/api/admin/products/:id/images` | ADMIN |
+| DELETE | `/api/admin/products/:id/images/:imageId` | ADMIN |
+| GET | `/api/admin/categories` | ADMIN |
+| PATCH | `/api/admin/categories/:id/toggle` | ADMIN |
+| GET | `/api/admin/orders` | ADMIN |
+| GET | `/api/admin/orders/:id` | ADMIN |
+| PATCH | `/api/admin/orders/:id/status` | ADMIN |
+| GET | `/api/admin/commissions` | ADMIN |
+| PATCH | `/api/admin/commissions` | ADMIN |
+| GET | `/api/admin/customers` | ADMIN |
+| PATCH | `/api/admin/customers/:id/toggle-status` | ADMIN |
+| GET | `/api/admin/banners` | ADMIN |
+| POST | `/api/admin/banners` | ADMIN |
+| DELETE | `/api/admin/banners/:id` | ADMIN |
+| GET | `/api/admin/audit-logs` | ADMIN |
+
+#### Uploads
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/upload/image` | Logged in |
+| DELETE | `/api/upload/image` | Logged in |
+
+#### Support tickets
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/support/tickets` | Logged in |
+| GET | `/api/support/tickets` | Logged in |
+| GET | `/api/support/tickets/:id` | Logged in |
+| POST | `/api/support/tickets/:id/messages` | Logged in |
+
+#### Newsletter
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/api/newsletter/subscribe` | Public |
+| POST | `/api/newsletter/unsubscribe` | Public |
+
+<!-- 98 endpoints -->
+
+
+### Three key routes to explain in the viva
+
+1. **`POST /api/orders`** (`controllers/order.controller.ts`) — validates the address and cart, atomically reserves stock per item (rolls everything back if any item is short), applies the coupon, snapshots address + items into the order, creates the payment record and clears the cart.
+2. **`POST /api/payments/mock/pay`** (`controllers/payment.controller.ts`) — verifies the order belongs to the caller, then `confirmPayment()` (idempotent) marks the payment completed, confirms the order and converts the stock reservation into a real stock reduction.
+3. **`PATCH /api/admin/orders/:id/status`** (`controllers/admin.controller.ts`) — admin-only; enforces the allowed status transitions, updates items/tracking, cancels with stock restore, notifies the customer and writes an audit log.
+
+---
+
+## 7. Project structure
 
 ```
 karigarco/
-├── backend/          # Node.js + Express + TypeScript + Prisma
+├── backend/
 │   ├── src/
-│   │   ├── config/       # DB, Cloudinary, app config
-│   │   ├── controllers/  # Route handlers
-│   │   ├── middleware/   # Auth, error handling, rate limiting
-│   │   ├── routes/       # Express routers
-│   │   └── utils/        # Email, logging, helpers, shipping
-│   └── prisma/
-│       ├── schema.prisma  # PostgreSQL schema (26 models)
-│       └── seed.ts        # Seed data
-│
-├── frontend/         # React + Vite + TypeScript + Tailwind
-│   └── src/
-│       ├── components/   # Reusable UI components
-│       ├── context/      # Zustand auth/cart stores
-│       ├── layouts/      # Public, Seller, Admin, Auth layouts
-│       ├── pages/        # All page components
-│       ├── services/     # API service layer
-│       └── types/        # TypeScript interfaces
-│
+│   │   ├── config/        # env config, MongoDB connection, Cloudinary
+│   │   ├── models/        # Mongoose schemas (users, products, orders, …)
+│   │   ├── controllers/   # business logic per resource
+│   │   ├── routes/        # Express routers (+ role guards)
+│   │   ├── middleware/    # auth/roles, error handler, rate limiter
+│   │   ├── utils/         # stock + order lifecycle, audit/notify, email, helpers
+│   │   └── seed/          # seed.ts + data.json (demo data)
+│   └── scripts/e2e.mjs    # end-to-end API check
+├── frontend/              # React app (pages, components, services, context)
 └── README.md
 ```
 
 ---
 
-## Tech Stack
+## 8. Security notes
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 18, Vite, TypeScript, Tailwind CSS |
-| State | TanStack Query, Zustand |
-| Forms | React Hook Form + Zod |
-| Backend | Node.js, Express, TypeScript |
-| Database | PostgreSQL + Prisma ORM |
-| Auth | JWT + bcrypt |
-| Payments | Razorpay (test mode) |
-| Images | Cloudinary |
-| Email | Nodemailer (SMTP) |
-| Shipping | Abstraction layer (Shiprocket-ready) |
+- Passwords are hashed with bcrypt (cost 12); `passwordHash` and tokens are `select:false` and stripped from every JSON response.
+- JWT is verified on every request and the user is re-loaded, so deactivated accounts and role changes apply immediately.
+- Role checks (`authorize('ADMIN')`, …) and ownership checks (orders, addresses, cart, reviews) run on the server.
+- Input validated with zod (and Mongoose schemas); search input is regex-escaped; helmet, CORS allow-list, request-size limit and rate limiting on login/register.
+- Secrets only via environment variables. **Do not commit `.env`.** No card or bank details are ever stored — the payment record keeps only status and gateway references.
 
 ---
 
-## Getting Started
+## 9. Deployment
 
-### Prerequisites
+- **Database:** MongoDB Atlas (free tier) → copy the connection string into `MONGODB_URI`, add your host's IP to the Atlas network access list.
+- **Backend:** Render / Railway — build `npm install && npm run build`, start `npm start`, set the environment variables above, then run `npm run db:seed` once (locally against the Atlas URI, or via the host's shell).
+- **Frontend:** Vercel / Netlify — build `npm run build`, output `dist`, set `VITE_API_URL` to the deployed API URL. Add the frontend URL to `FRONTEND_URL` on the backend.
 
-- Node.js 18+
-- PostgreSQL 14+
-- npm or yarn
-
-### Database Setup
-
-```bash
-# Create database
-createdb karigarco_db
-
-# Or using psql
-psql -c "CREATE DATABASE karigarco_db;"
-```
-
-### Backend Setup
-
-```bash
-cd backend
-
-# Install dependencies
-npm install
-
-# Copy env file
-cp .env.example .env
-# Edit .env with your credentials
-
-# Generate Prisma client
-npm run db:generate
-
-# Run migrations
-npm run db:migrate
-
-# Seed database
-npm run db:seed
-
-# Start development server
-npm run dev
-```
-
-The backend will start at `http://localhost:5000`
-
-Swagger API docs: `http://localhost:5000/api-docs`
-
-### Frontend Setup
-
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Copy env file
-cp .env.example .env
-# Edit VITE_API_URL if backend is not on localhost:5000
-
-# Start development server
-npm run dev
-```
-
-The frontend will start at `http://localhost:5173`
-
----
-
-## Environment Variables
-
-### Backend (`backend/.env`)
-
-| Variable | Description | Required |
-|---|---|---|
-| `DATABASE_URL` | PostgreSQL connection string | ✅ |
-| `JWT_SECRET` | Secret key for JWT signing | ✅ |
-| `JWT_EXPIRES_IN` | Token expiry (default: `7d`) | ✅ |
-| `FRONTEND_URL` | Frontend URL for CORS | ✅ |
-| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name | For images |
-| `CLOUDINARY_API_KEY` | Cloudinary API key | For images |
-| `CLOUDINARY_API_SECRET` | Cloudinary API secret | For images |
-| `RAZORPAY_KEY_ID` | Razorpay test key ID | For payments |
-| `RAZORPAY_KEY_SECRET` | Razorpay test key secret | For payments |
-| `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook secret | For webhooks |
-| `SMTP_HOST` | SMTP server host | For email |
-| `SMTP_PORT` | SMTP port (587 for TLS) | For email |
-| `SMTP_USER` | SMTP username | For email |
-| `SMTP_PASS` | SMTP password/app password | For email |
-| `DEFAULT_COMMISSION_RATE` | Platform commission % (default: 10) | Optional |
-
-### Frontend (`frontend/.env`)
-
-| Variable | Description |
-|---|---|
-| `VITE_API_URL` | Backend API URL |
-
----
-
-## Seed Credentials
-
-> ⚠️ **Development use only. Never use these in production.**
-
-| Role | Email | Password |
-|---|---|---|
-| **Admin** | `admin@karigarco.in` | `Admin@123456` |
-| **Seller 1** | `meera.pottery@karigarco.in` | `Seller@123456` |
-| **Seller 2** | `raju.woodcraft@karigarco.in` | `Seller@123456` |
-| **Customer** | `priya@example.com` | `Customer@123` |
-
-**Test coupon:** `WELCOME10` — 10% off, minimum order ₹500
-
-### Demo purchase
-
-After running `npm run db:seed`, sign in as the customer above, add an in-stock product to your cart, and proceed to checkout. The seeded delivery address is selected automatically. Cash on Delivery is selected by default and works without payment gateway credentials; choose Pay Online only when valid Razorpay test credentials are configured.
-
----
-
-## API Documentation
-
-After starting the backend, visit:
-```
-http://localhost:5000/api-docs
-```
-
-### Core Endpoints
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| POST | `/api/auth/register` | — | Register customer |
-| POST | `/api/auth/login` | — | Login |
-| GET | `/api/auth/me` | Bearer | Get current user |
-| GET | `/api/products` | Optional | List products (filterable) |
-| GET | `/api/products/:slug` | Optional | Product detail |
-| POST | `/api/products` | SELLER | Create product |
-| GET | `/api/categories` | — | All categories |
-| GET | `/api/cart` | CUSTOMER | Get cart |
-| POST | `/api/cart/items` | CUSTOMER | Add to cart |
-| POST | `/api/orders` | CUSTOMER | Create order |
-| POST | `/api/payments/create-order` | CUSTOMER | Create Razorpay order |
-| POST | `/api/payments/verify` | CUSTOMER | Verify payment |
-| POST | `/api/sellers/apply` | CUSTOMER | Apply as seller |
-| GET | `/api/sellers/dashboard` | SELLER | Seller dashboard |
-| GET | `/api/sellers/orders` | SELLER | Seller orders |
-| PATCH | `/api/sellers/orders/items/:id/status` | SELLER | Update order status |
-| GET | `/api/admin/dashboard` | ADMIN | Admin overview |
-| GET | `/api/admin/sellers` | ADMIN | All sellers |
-| PATCH | `/api/admin/sellers/:id/status` | ADMIN | Approve/reject seller |
-| PATCH | `/api/admin/products/:id/approval` | ADMIN | Approve/reject product |
-
----
-
-## Feature Checklist
-
-### ✅ Implemented
-
-**Authentication**
-- [x] Customer registration (email + password)
-- [x] Login / logout
-- [x] Email verification flow
-- [x] Forgot password / reset password
-- [x] JWT auth with secure cookie
-- [x] Role-based access control (CUSTOMER, SELLER, ADMIN)
-
-**Customer Features**
-- [x] Browse all products with filters (category, price, search, sort)
-- [x] Product detail page with gallery, reviews, related products
-- [x] Shopping cart (persist per user)
-- [x] Wishlist
-- [x] Checkout with address management
-- [x] Razorpay payment integration (test mode)
-- [x] Order confirmation email
-- [x] Order tracking
-- [x] Order cancellation
-- [x] Account dashboard
-- [x] Delivery address management
-- [x] Product reviews and ratings
-
-**Seller Features**
-- [x] "Become a Seller" application flow
-- [x] Seller onboarding with status (PENDING → APPROVED)
-- [x] Complete seller dashboard
-- [x] Product management (create, edit, archive)
-- [x] Product image management
-- [x] Product approval workflow
-- [x] Order management with status updates
-- [x] Tracking number entry
-- [x] Inventory management with low-stock alerts
-- [x] Earnings and commission records
-- [x] Store profile management (logo, story, bio, social links)
-
-**Admin Features**
-- [x] Admin dashboard (GMV, revenue, stats)
-- [x] Seller application review (approve/reject)
-- [x] Product approval/rejection
-- [x] Featured products management
-- [x] Customer management
-- [x] Commission rate configuration per seller
-- [x] Order monitoring
-- [x] Audit logs
-
-**Public Website**
-- [x] Homepage with hero, categories, featured products, artisans
-- [x] Shop page with full filtering
-- [x] Individual product pages
-- [x] Artisan/seller profile pages
-- [x] Newsletter subscription
-- [x] About page
-
-**Backend**
-- [x] PostgreSQL + Prisma with 26 models
-- [x] Complete REST API
-- [x] JWT authentication middleware
-- [x] Rate limiting (auth endpoints)
-- [x] Server-side Zod validation
-- [x] Centralized error handling
-- [x] Pagination on all list endpoints
-- [x] File upload via Cloudinary
-- [x] Email via Nodemailer
-- [x] Razorpay integration with webhook verification
-- [x] Database transactions for order creation
-- [x] Commission calculation on order
-- [x] Stock management with reservation
-- [x] IDOR protection (seller data isolation)
-- [x] Swagger/OpenAPI documentation
-- [x] Audit logging for sensitive admin actions
-
-### ⚙️ Requires External Configuration
-
-| Feature | Status | Configuration Needed |
-|---|---|---|
-| Cloudinary image upload | Configured, needs credentials | Set `CLOUDINARY_*` vars |
-| Razorpay payments | Configured, needs test credentials | Set `RAZORPAY_*` vars |
-| Email notifications | Configured, needs SMTP | Set `SMTP_*` vars |
-| Shiprocket shipping | Abstraction layer ready | Implement `shippingService` in `backend/src/utils/shipping.ts` |
-
----
-
-## Integration Configuration
-
-### Razorpay (Payments)
-
-1. Create account at [razorpay.com](https://razorpay.com)
-2. Go to Settings → API Keys → Generate Test Mode Keys
-3. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `backend/.env`
-4. Set up webhook at `https://yourdomain.com/api/payments/webhook`
-5. Add `RAZORPAY_WEBHOOK_SECRET` from the webhook settings
-
-### Cloudinary (Images)
-
-1. Create account at [cloudinary.com](https://cloudinary.com)
-2. Go to Dashboard → Account details
-3. Add `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-
-### Email (Gmail SMTP)
-
-1. Enable 2FA on your Gmail account
-2. Go to Google Account → Security → App Passwords
-3. Generate password for "Mail"
-4. Set `SMTP_USER=your@gmail.com`, `SMTP_PASS=the_app_password`
-
-### Shiprocket (Shipping)
-
-The abstraction is in `backend/src/utils/shipping.ts`. To activate:
-1. Create account at [shiprocket.in](https://www.shiprocket.in)
-2. Install the Shiprocket Node SDK
-3. Replace the mock in `createShipment()` with actual API calls
-
----
-
-## Deployment
-
-### Backend (Railway / Render / EC2)
-
-```bash
-cd backend
-npm run build
-npm start
-```
-
-Required environment: Set all `DATABASE_URL`, `JWT_SECRET`, etc. Run `npm run db:migrate:deploy` against the production database before starting the backend; this applies the checked-in Prisma migrations and creates the required tables.
-
-### Frontend (Vercel / Netlify)
-
-```bash
-cd frontend
-npm run build
-# Deploy the dist/ directory
-```
-
-Set `VITE_API_URL` to your production backend URL.
-Set the backend's `FRONTEND_URL` environment variable to `https://karigar-co.vercel.app` so CORS and email links use the deployed frontend.
-
-### Database
-
-Use managed PostgreSQL: Railway, Supabase, Neon, or AWS RDS.
-
-```bash
-# Run migrations in production
-npm run db:migrate:deploy
-```
-
----
-
-## Security Notes
-
-- Never commit `.env` files
-- Change all seed credentials before production deployment  
-- Use `JWT_SECRET` with at least 32 random characters
-- Configure CORS to your specific frontend domain in production
-- Enable HTTPS in production
-- Payment webhook signature is verified server-side before updating order status
-- Seller data is strictly isolated — sellers can only access their own records
-- Admin routes require `ADMIN` role — no escalation paths
-- Passwords are hashed with bcrypt (12 rounds)
-- Rate limiting on auth endpoints (10 requests per 15 minutes)
-- Input validation with Zod on all endpoints
-
----
-
-## Development Commands
-
-```bash
-# Backend
-cd backend
-npm run dev          # Start with hot reload
-npm run db:studio    # Open Prisma Studio (database GUI)
-npm run db:seed      # Re-seed database
-npm run db:reset     # Reset & re-seed database
-
-# Frontend
-cd frontend
-npm run dev          # Start dev server
-npm run build        # Production build
-npm run lint         # ESLint
-```
-
----
-
-*Built with care for India's artisan community. KarigarCo. by Viraasat.*
+### Credits
+Fonts: Google Fonts (DM Sans, Playfair Display). Photos: Unsplash (free licence). Libraries: see `package.json` files.

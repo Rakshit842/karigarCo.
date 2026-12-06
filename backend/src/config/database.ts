@@ -1,14 +1,18 @@
-import { PrismaClient } from '@prisma/client';
+import mongoose from 'mongoose';
 import { config } from './index';
+import { logger } from '../utils/logger';
 
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
+mongoose.set('strictQuery', true);
 
-export const prisma =
-  globalForPrisma.prisma ||
-  new PrismaClient({
-    log: config.isDev ? ['query', 'error', 'warn'] : ['error'],
-  });
+export async function connectDB(): Promise<typeof mongoose> {
+  const conn = await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 8000 });
+  // Make sure unique / lookup indexes exist (idempotent)
+  await mongoose.connection.syncIndexes?.().catch((e: Error) => logger.warn(`syncIndexes: ${e.message}`));
+  return conn;
+}
 
-if (config.isDev) globalForPrisma.prisma = prisma;
+export async function disconnectDB(): Promise<void> {
+  await mongoose.disconnect();
+}
 
-export default prisma;
+export default mongoose;

@@ -102,10 +102,13 @@
 
 /* Jute / burlap fabric background (seamless mirrored tile) */
 .fabric-bg {
-  background-color: #dacdb6;
-  background-image: url('/images/jute.jpg');
-  background-size: 400px auto;
-  background-repeat: repeat;
+  background-color: #f1eadb;
+  /* light cream veil over the fabric; raise the 0.5 for a lighter texture, lower it for a darker one */
+  background-image:
+    linear-gradient(rgba(251, 247, 237, 0.5), rgba(251, 247, 237, 0.5)),
+    url('/images/jute.jpg');
+  background-size: auto, 400px auto;
+  background-repeat: no-repeat, repeat;
 }
 
 /* Entrance animation */

@@ -1,21 +1,17 @@
 {
   "name": "karigarco-backend",
   "version": "1.0.0",
-  "description": "KarigarCo. Backend API",
+  "description": "KarigarCo. Backend API (Node.js + Express + MongoDB/Mongoose)",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "db:migrate": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio",
-    "db:generate": "prisma generate",
-    "db:reset": "prisma migrate reset"
+    "db:seed": "tsx src/seed/seed.ts",
+    "db:reset": "tsx src/seed/seed.ts --reset",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@prisma/client": "^5.7.1",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^1.41.3",
     "compression": "^1.7.4",
@@ -36,7 +32,8 @@
     "swagger-ui-express": "^5.0.0",
     "uuid": "^9.0.1",
     "winston": "^3.11.0",
-    "zod": "^3.22.4"
+    "zod": "^3.22.4",
+    "mongoose": "^8.9.5"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -52,14 +49,7 @@
     "@types/swagger-jsdoc": "^6.0.4",
     "@types/swagger-ui-express": "^4.1.6",
     "@types/uuid": "^9.0.7",
-    "prisma": "^5.7.1",
     "tsx": "^4.6.2",
     "typescript": "^5.3.3"
-  },
-  "allowScripts": {
-    "@prisma/client@5.22.0": true,
-    "@prisma/engines@5.22.0": true,
-    "prisma@5.22.0": true,
-    "esbuild@0.28.2": true
   }
 }

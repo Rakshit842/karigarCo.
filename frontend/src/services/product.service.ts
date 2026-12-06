@@ -13,11 +13,6 @@ export interface ProductFilters {
   featured?: boolean;
 }
 
-export interface UploadedProductImage {
-  url: string;
-  publicId: string;
-}
-
 export const productService = {
   async list(filters: ProductFilters = {}) {
     const params = new URLSearchParams();
@@ -33,24 +28,9 @@ export const productService = {
     return res.data.data as { product: Product; related: Product[] };
   },
 
-  async create(data: Record<string, unknown>) {
+  async create(data: FormData | Record<string, unknown>) {
     const res = await api.post('/products', data);
     return res.data.data.product as Product;
-  },
-
-  async uploadImage(file: File) {
-    const formData = new FormData();
-    formData.append('image', file);
-    formData.append('folder', 'karigarco/products');
-    const res = await api.post('/upload/image', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return res.data.data as UploadedProductImage;
-  },
-
-  async deleteUploadedImage(publicId: string) {
-    const res = await api.delete('/upload/image', { data: { publicId } });
-    return res.data;
   },
 
   async update(id: string, data: Partial<Product>) {

@@ -41,9 +41,7 @@ export default function BecomeSellerPage() {
     <div className="max-w-2xl mx-auto px-4 py-20 text-center">
       <CheckCircle size={64} className="text-forest-500 mx-auto mb-6" />
       <h1 className="font-serif text-3xl font-bold text-earth-700 mb-3">Application Submitted!</h1>
-      <p className="text-earth-600 mb-6">
-        We'll review your application and email you when it's approved. After approval, sign in to your Seller Dashboard to add products and photos. Each listing will appear in the shop after it passes product review.
-      </p>
+      <p className="text-earth-600 mb-6">We'll review your application and get back to you within 2-3 business days. You'll receive an email once approved.</p>
       <Link to="/" className="btn-primary">Back to Home</Link>
     </div>
   );

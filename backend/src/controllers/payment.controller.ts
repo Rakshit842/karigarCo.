@@ -1,36 +1,112 @@
 import { Response, Request } from 'express';
 import crypto from 'crypto';
-import { prisma } from '../config/database';
+import { z } from 'zod';
+import { Order, Payment, OrderStatus, PaymentMethod, PaymentStatus } from '../models';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { config } from '../config';
 import { logger } from '../utils/logger';
+import { confirmPayment, failPayment } from '../utils/orderFlow';
+
+const gatewayEnabled = () =>
+  config.paymentMode === 'RAZORPAY' && !!config.razorpay.keyId && !!config.razorpay.keySecret;
 
 // Lazy Razorpay instantiation (only if credentials available)
 const getRazorpay = () => {
-  if (!config.razorpay.keyId || !config.razorpay.keySecret) {
-    throw new AppError('Payment gateway not configured. Please set RAZORPAY credentials.', 503);
+  if (!gatewayEnabled()) {
+    throw new AppError('Online gateway not enabled; use /api/payments/mock/pay', 400);
   }
   const Razorpay = require('razorpay');
   return new Razorpay({ key_id: config.razorpay.keyId, key_secret: config.razorpay.keySecret });
 };
 
-// Create Razorpay order
+// Public: tells the frontend which payment flow is active
+export const getPaymentConfig = asyncHandler(async (_req: AuthRequest, res: Response) => {
+  const mode = gatewayEnabled() ? 'RAZORPAY' : 'MOCK';
+  res.json({
+    success: true,
+    data: { mode, testMode: mode !== 'RAZORPAY', ...(mode === 'RAZORPAY' && { razorpayKeyId: config.razorpay.keyId }) },
+  });
+});
+
+// Owner: payment status of an order
+export const getOrderPayment = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const order = await Order.findOne({ _id: req.params.orderId, userId: req.user!.id }).select('orderNumber status');
+  if (!order) throw new AppError('Order not found', 404);
+  const payment = await Payment.findOne({ orderId: order._id });
+  res.json({
+    success: true,
+    data: {
+      payment,
+      order: { id: order.id, orderNumber: order.orderNumber, status: order.status },
+    },
+  });
+});
+
+/**
+ * [TEST PAYMENT] Clearly-labelled mock payment. No card / bank details are accepted or stored -
+ * the client only says whether the simulated payment should succeed or fail.
+ */
+export const mockPay = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { orderId, outcome } = z
+    .object({ orderId: z.string(), outcome: z.enum(['success', 'failure']).default('success') })
+    .parse(req.body);
+
+  const order = await Order.findOne({ _id: orderId, userId: req.user!.id });
+  if (!order) throw new AppError('Order not found', 404);
+  if (order.status !== OrderStatus.PENDING) throw new AppError('Order already processed', 400);
+
+  const payment = await Payment.findOne({ orderId: order._id });
+  if (!payment) throw new AppError('Payment record not found', 404);
+  if (payment.status === PaymentStatus.COMPLETED) throw new AppError('Order already paid', 400);
+
+  if (payment.method === PaymentMethod.RAZORPAY && gatewayEnabled()) {
+    throw new AppError('This order uses the online gateway, not the test payment', 400);
+  }
+  if (payment.method !== PaymentMethod.MOCK) {
+    payment.method = PaymentMethod.MOCK;
+    await payment.save();
+  }
+
+  if (outcome === 'failure') {
+    await failPayment(order._id, 'Simulated payment failure');
+    return res.status(402).json({
+      success: false,
+      message: '[TEST PAYMENT] Simulated payment failed. No money was charged; you can retry.',
+      data: {
+        payment: { status: PaymentStatus.FAILED, method: 'MOCK', testMode: true },
+        order: { id: order.id, orderNumber: order.orderNumber, status: order.status },
+      },
+    });
+  }
+
+  const reference = `MOCK-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  await confirmPayment(order._id, { gatewayPaymentId: reference });
+  const fresh = await Order.findById(order._id).select('orderNumber status');
+
+  res.json({
+    success: true,
+    message: '[TEST PAYMENT] Simulated payment successful. No real money was charged.',
+    data: {
+      payment: { status: PaymentStatus.COMPLETED, method: 'MOCK', testMode: true, reference },
+      order: { id: order.id, orderNumber: fresh!.orderNumber, status: fresh!.status },
+    },
+  });
+});
+
+// Razorpay (sandbox/test keys): create gateway order
 export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { orderId } = req.body;
   if (!orderId) throw new AppError('Order ID required', 400);
 
-  const order = await prisma.order.findFirst({
-    where: { id: orderId, userId: req.user!.id },
-  });
-  if (!order) throw new AppError('Order not found', 404);
-
-  if (order.status !== 'PENDING') throw new AppError('Order already processed', 400);
-
   const razorpay = getRazorpay();
-  const amount = Math.round(Number(order.total) * 100); // Convert to paise
 
+  const order = await Order.findOne({ _id: orderId, userId: req.user!.id });
+  if (!order) throw new AppError('Order not found', 404);
+  if (order.status !== OrderStatus.PENDING) throw new AppError('Order already processed', 400);
+
+  const amount = Math.round(order.total * 100); // paise
   const razorpayOrder = await razorpay.orders.create({
     amount,
     currency: 'INR',
@@ -38,79 +114,48 @@ export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Res
     notes: { orderId: order.id },
   });
 
-  // Create/update payment record
-  await prisma.payment.upsert({
-    where: { orderId: order.id },
-    create: {
-      orderId: order.id,
-      amount: order.total,
-      gatewayOrderId: razorpayOrder.id,
-    },
-    update: { gatewayOrderId: razorpayOrder.id },
-  });
+  await Payment.findOneAndUpdate(
+    { orderId: order._id },
+    { $set: { gatewayOrderId: razorpayOrder.id, method: PaymentMethod.RAZORPAY, amount: order.total } },
+    { upsert: true, new: true }
+  );
 
   res.json({
     success: true,
-    data: {
-      razorpayOrderId: razorpayOrder.id,
-      amount,
-      currency: 'INR',
-      keyId: config.razorpay.keyId,
-    },
+    data: { razorpayOrderId: razorpayOrder.id, amount, currency: 'INR', keyId: config.razorpay.keyId },
   });
 });
 
-// Verify payment after Razorpay callback
+// Razorpay: verify signature after checkout, then confirm the order
 export const verifyPayment = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { razorpayOrderId, razorpayPaymentId, razorpaySignature, orderId } = req.body;
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+  let { orderId } = req.body;
 
   if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
     throw new AppError('Payment verification data missing', 400);
   }
+  if (!gatewayEnabled()) throw new AppError('Online gateway not enabled; use /api/payments/mock/pay', 400);
 
-  // Verify signature
+  const payment = await Payment.findOne(
+    orderId ? { orderId, gatewayOrderId: razorpayOrderId } : { gatewayOrderId: razorpayOrderId }
+  );
+  if (!payment) throw new AppError('Payment not found', 404);
+  orderId = String(payment.orderId);
+
+  const order = await Order.findOne({ _id: orderId, userId: req.user!.id }).select('_id');
+  if (!order) throw new AppError('Order not found', 404);
+
   const expectedSignature = crypto
     .createHmac('sha256', config.razorpay.keySecret)
     .update(`${razorpayOrderId}|${razorpayPaymentId}`)
     .digest('hex');
 
   if (expectedSignature !== razorpaySignature) {
-    await prisma.payment.update({
-      where: { orderId },
-      data: { status: 'FAILED', failureReason: 'Signature mismatch' },
-    });
+    await failPayment(orderId, 'Signature mismatch');
     throw new AppError('Payment verification failed', 400);
   }
 
-  // Update payment and order
-  await prisma.$transaction(async (tx) => {
-    await tx.payment.update({
-      where: { orderId },
-      data: {
-        status: 'COMPLETED',
-        gatewayPaymentId: razorpayPaymentId,
-        gatewaySignature: razorpaySignature,
-      },
-    });
-
-    await tx.order.update({
-      where: { id: orderId },
-      data: { status: 'CONFIRMED' },
-    });
-
-    // Convert reserved stock to actual reduction
-    const items = await tx.orderItem.findMany({ where: { orderId } });
-    for (const item of items) {
-      await tx.inventory.update({
-        where: { productId: item.productId },
-        data: {
-          quantity: { decrement: item.quantity },
-          reservedQuantity: { decrement: item.quantity },
-        },
-      });
-    }
-  });
-
+  await confirmPayment(orderId, { gatewayPaymentId: razorpayPaymentId, gatewaySignature: razorpaySignature });
   res.json({ success: true, message: 'Payment verified successfully' });
 });
 
@@ -122,11 +167,8 @@ export const handleWebhook = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false });
     }
 
-    const body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-    const expectedSig = crypto
-      .createHmac('sha256', config.razorpay.webhookSecret)
-      .update(body)
-      .digest('hex');
+    const body = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    const expectedSig = crypto.createHmac('sha256', config.razorpay.webhookSecret).update(body).digest('hex');
 
     if (expectedSig !== signature) {
       return res.status(400).json({ success: false, message: 'Invalid signature' });
@@ -138,18 +180,7 @@ export const handleWebhook = async (req: Request, res: Response) => {
     if (event.event === 'payment.captured') {
       const paymentId = event.payload.payment.entity.id;
       const orderId = event.payload.payment.entity.notes?.orderId;
-      if (orderId) {
-        await prisma.$transaction([
-          prisma.payment.update({
-            where: { orderId },
-            data: { status: 'COMPLETED', gatewayPaymentId: paymentId },
-          }),
-          prisma.order.update({
-            where: { id: orderId },
-            data: { status: 'CONFIRMED' },
-          }),
-        ]);
-      }
+      if (orderId) await confirmPayment(orderId, { gatewayPaymentId: paymentId });
     }
 
     res.json({ success: true });

@@ -15,6 +15,7 @@ export default function ProductPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [quantity, setQuantity] = useState(1);
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [reviewText, setReviewText] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
@@ -26,7 +27,12 @@ export default function ProductPage() {
   });
 
   const addToCartMutation = useMutation({
-    mutationFn: () => cartService.addItem(data!.product.id, quantity),
+    mutationFn: () => {
+      const groups: Array<{ name: string; options: string[] }> = (data!.product as any).variants || [];
+      const missing = groups.find((g) => !selectedVariants[g.name]);
+      if (missing) return Promise.reject({ response: { data: { message: `Please choose a ${missing.name.toLowerCase()}` } } });
+      return cartService.addItem(data!.product.id, quantity, groups.length ? selectedVariants : undefined);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cart-count'] });
       queryClient.invalidateQueries({ queryKey: ['cart'] });
@@ -187,6 +193,29 @@ export default function ProductPage() {
               </div>
             )}
           </div>
+
+          {/* Variants (size / colour ...) */}
+          {((product as any).variants || []).map((g: { name: string; options: string[] }) => (
+            <div key={g.name} className="mb-4">
+              <p className="text-sm text-earth-600 font-medium mb-2">
+                {g.name}{selectedVariants[g.name] ? `: ${selectedVariants[g.name]}` : ''}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {g.options.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setSelectedVariants((v) => ({ ...v, [g.name]: opt }))}
+                    className={`px-3 py-1.5 rounded-full border text-sm transition-colors ${
+                      selectedVariants[g.name] === opt ? 'border-forest-600 bg-forest-50 text-forest-700' : 'border-earth-200 text-earth-600 hover:border-earth-300'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
 
           {/* Quantity */}
           {inStock && (

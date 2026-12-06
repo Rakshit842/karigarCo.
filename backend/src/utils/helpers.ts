@@ -35,3 +35,5 @@ export const getPaginationParams = (query: Record<string, unknown>) => {
   const skip = (page - 1) * limit;
   return { page, limit, skip };
 };
+
+export const isObjectId = (id: unknown): boolean => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);

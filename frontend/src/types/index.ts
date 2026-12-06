@@ -80,6 +80,7 @@ export interface Product {
   weight?: number;
   craftOrigin?: string;
   tags: string[];
+  variants?: Array<{ name: string; options: string[] }>;
   categoryId: string;
   sellerId: string;
   createdAt: string;
@@ -105,6 +106,7 @@ export interface Product {
 export interface CartItem {
   id: string;
   quantity: number;
+  selectedVariants?: Record<string, string>;
   product: Product;
 }
 
@@ -133,6 +135,7 @@ export interface OrderItem {
   sellerId: string;
   productName: string;
   productImageUrl?: string;
+  selectedVariants?: Record<string, string>;
   quantity: number;
   unitPrice: number | string;
   totalPrice: number | string;

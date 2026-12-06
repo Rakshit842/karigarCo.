@@ -6,6 +6,8 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isDev: process.env.NODE_ENV === 'development',
 
+  mongoUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/karigarco',
+
   jwtSecret: process.env.JWT_SECRET || 'fallback_secret_change_in_production',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret',
@@ -33,6 +35,9 @@ export const config = {
     pass: process.env.SMTP_PASS || '',
     from: process.env.EMAIL_FROM || 'KarigarCo. <noreply@karigarco.in>',
   },
+
+  // MOCK = built-in labelled test payment (default). Set PAYMENT_MODE=RAZORPAY (+ sandbox keys) to use Razorpay test mode.
+  paymentMode: (process.env.PAYMENT_MODE || 'MOCK').toUpperCase(),
 
   defaultCommissionRate: parseFloat(process.env.DEFAULT_COMMISSION_RATE || '10'),
 };

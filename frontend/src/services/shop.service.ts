@@ -7,8 +7,8 @@ export const cartService = {
     return res.data.data as Cart;
   },
 
-  async addItem(productId: string, quantity = 1) {
-    const res = await api.post('/cart/items', { productId, quantity });
+  async addItem(productId: string, quantity = 1, selectedVariants?: Record<string, string>) {
+    const res = await api.post('/cart/items', { productId, quantity, ...(selectedVariants ? { selectedVariants } : {}) });
     return res.data;
   },
 
@@ -29,12 +29,7 @@ export const cartService = {
 };
 
 export const orderService = {
-  async createOrder(data: {
-    addressId: string;
-    couponCode?: string;
-    notes?: string;
-    paymentMethod?: 'RAZORPAY' | 'COD';
-  }) {
+  async createOrder(data: { addressId: string; couponCode?: string; notes?: string; paymentMethod?: 'MOCK' | 'COD' | 'RAZORPAY' }) {
     const res = await api.post('/orders', data);
     return res.data.data.order as Order;
   },
@@ -56,6 +51,18 @@ export const orderService = {
 };
 
 export const paymentService = {
+  /** Which payment mode the server runs in: MOCK (labelled test payment) or RAZORPAY (sandbox keys). */
+  async getConfig() {
+    const res = await api.get('/payments/config');
+    return res.data.data as { mode: 'MOCK' | 'RAZORPAY'; testMode: boolean; razorpayKeyId?: string };
+  },
+
+  /** Clearly-labelled simulated payment. No card details are collected or stored. */
+  async mockPay(orderId: string, outcome: 'success' | 'failure' = 'success') {
+    const res = await api.post('/payments/mock/pay', { orderId, outcome });
+    return res.data;
+  },
+
   async createRazorpayOrder(orderId: string) {
     const res = await api.post('/payments/create-order', { orderId });
     return res.data.data as { razorpayOrderId: string; amount: number; currency: string; keyId: string };

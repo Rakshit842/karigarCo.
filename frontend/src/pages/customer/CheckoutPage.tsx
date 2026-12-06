@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cartService, orderService, paymentService, addressService } from '../../services/shop.service';
@@ -8,19 +8,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import toast from 'react-hot-toast';
 
 declare const Razorpay: any;
-
-const loadRazorpayScript = () => new Promise<boolean>((resolve) => {
-  if (typeof Razorpay !== 'undefined') {
-    resolve(true);
-    return;
-  }
-
-  const script = document.createElement('script');
-  script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-  script.onload = () => resolve(true);
-  script.onerror = () => resolve(false);
-  document.body.appendChild(script);
-});
 
 const addressSchema = z.object({
   fullName: z.string().min(2),
@@ -38,18 +25,15 @@ export default function CheckoutPage() {
   const queryClient = useQueryClient();
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [couponCode, setCouponCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'RAZORPAY'>('COD');
-  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [_step, _setStep] = useState<'address' | 'payment'>('address');
   const [showAddressForm, setShowAddressForm] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'COD'>('ONLINE');
+  const [simulateFailure, setSimulateFailure] = useState(false);
+  const { data: payConfig } = useQuery({ queryKey: ['payment-config'], queryFn: paymentService.getConfig });
+  const isMock = payConfig ? payConfig.mode === 'MOCK' : true;
 
   const { data: cart } = useQuery({ queryKey: ['cart'], queryFn: cartService.getCart });
   const { data: addresses, refetch: refetchAddresses } = useQuery({ queryKey: ['addresses'], queryFn: addressService.getAddresses });
-
-  useEffect(() => {
-    if (!selectedAddressId && addresses?.length) {
-      setSelectedAddressId(addresses.find((address) => address.isDefault)?.id || addresses[0].id);
-    }
-  }, [addresses, selectedAddressId]);
 
   const addressForm = useForm<AddressForm>({ resolver: zodResolver(addressSchema) });
 
@@ -62,45 +46,41 @@ export default function CheckoutPage() {
     },
   });
 
-  const refreshCart = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['cart'] }),
-      queryClient.invalidateQueries({ queryKey: ['cart-count'] }),
-    ]);
-  };
-
-  const cancelOrderAndRestoreCart = async (orderId: string) => {
-    await orderService.cancelOrder(orderId);
-    await refreshCart();
-  };
-
   const placeOrder = async () => {
     if (!selectedAddressId) { toast.error('Please select a delivery address'); return; }
-    if (isPlacingOrder) return;
 
-    setIsPlacingOrder(true);
-    let orderId: string | undefined;
-    let paymentFinalized = false;
+    const finish = (order: { id: string }, message: string) => {
+      queryClient.invalidateQueries({ queryKey: ['cart'] });
+      queryClient.invalidateQueries({ queryKey: ['cart-count'] });
+      toast.success(message);
+      navigate(`/order-success/${order.id}`);
+    };
+
     try {
       const order = await orderService.createOrder({
         addressId: selectedAddressId,
         couponCode: couponCode || undefined,
-        paymentMethod,
+        paymentMethod: paymentMethod === 'COD' ? 'COD' : isMock ? 'MOCK' : 'RAZORPAY',
       });
-      orderId = order.id;
 
-      if (paymentMethod === 'COD') {
-        await refreshCart();
-        toast.success('Order placed! Pay when your order arrives.');
-        navigate(`/order-success/${order.id}`);
-        return;
+      // Cash on delivery: order is confirmed immediately, paid on delivery
+      if (paymentMethod === 'COD') return finish(order, 'Order placed! Pay cash on delivery.');
+
+      // Built-in TEST payment (no card details are collected or stored)
+      if (isMock) {
+        try {
+          await paymentService.mockPay(order.id, simulateFailure ? 'failure' : 'success');
+          return finish(order, '[TEST PAYMENT] Payment successful!');
+        } catch (err: any) {
+          queryClient.invalidateQueries({ queryKey: ['cart-count'] });
+          toast.error(err?.response?.data?.message || 'Test payment failed');
+          navigate(`/orders/${order.id}`); // order stays PENDING - customer can retry from the order page
+          return;
+        }
       }
 
+      // Razorpay sandbox
       const rzpOrder = await paymentService.createRazorpayOrder(order.id);
-      if (!await loadRazorpayScript()) {
-        throw new Error('Razorpay could not be loaded. Please try Cash on Delivery.');
-      }
-
       const rzp = new Razorpay({
         key: rzpOrder.keyId,
         amount: rzpOrder.amount,
@@ -109,55 +89,19 @@ export default function CheckoutPage() {
         name: 'KarigarCo.',
         description: `Order ${order.orderNumber}`,
         theme: { color: '#2d5016' },
-        modal: {
-          ondismiss: async () => {
-            if (!paymentFinalized) {
-              paymentFinalized = true;
-              try {
-                await cancelOrderAndRestoreCart(order.id);
-                toast.error('Payment cancelled. Your items are back in your cart.');
-              } catch {
-                toast.error('Payment was cancelled, but the order could not be cancelled. Please contact support.');
-              }
-            }
-          },
-        },
         handler: async (response: any) => {
-          paymentFinalized = true;
-          try {
-            await paymentService.verifyPayment({
-              razorpayOrderId: response.razorpay_order_id,
-              razorpayPaymentId: response.razorpay_payment_id,
-              razorpaySignature: response.razorpay_signature,
-              orderId: order.id,
-            });
-            await refreshCart();
-            toast.success('Payment successful!');
-            navigate(`/order-success/${order.id}`);
-          } catch (error: any) {
-            paymentFinalized = true;
-            try {
-              await cancelOrderAndRestoreCart(order.id);
-            } catch {
-              toast.error('Payment verification failed and the pending order could not be cancelled. Please contact support.');
-            }
-            toast.error(error?.response?.data?.message || error?.message || 'Payment verification failed');
-          }
+          await paymentService.verifyPayment({
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+            orderId: order.id,
+          });
+          finish(order, 'Payment successful!');
         },
       });
       rzp.open();
-    } catch (error: any) {
-      if (paymentMethod === 'RAZORPAY' && orderId && !paymentFinalized) {
-        paymentFinalized = true;
-        try {
-          await cancelOrderAndRestoreCart(orderId);
-        } catch {
-          toast.error('The pending order could not be cancelled. Please contact support.');
-        }
-      }
-      toast.error(error?.response?.data?.message || error?.message || 'Could not place order');
-    } finally {
-      setIsPlacingOrder(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not place order');
     }
   };
 
@@ -232,41 +176,6 @@ export default function CheckoutPage() {
             )}
           </div>
 
-          {/* Payment method */}
-          <div className="card p-6 mb-6">
-            <h2 className="font-semibold text-earth-700 mb-4">Payment Method</h2>
-            <div className="space-y-3">
-              <label className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-colors ${paymentMethod === 'COD' ? 'border-forest-500 bg-forest-50' : 'border-earth-100 hover:border-earth-200'}`}>
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="COD"
-                  checked={paymentMethod === 'COD'}
-                  onChange={() => setPaymentMethod('COD')}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-earth-700">Cash on Delivery</span>
-                  <span className="block text-xs text-earth-500 mt-1">Place a test order without configuring a payment gateway.</span>
-                </span>
-              </label>
-              <label className={`flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-colors ${paymentMethod === 'RAZORPAY' ? 'border-forest-500 bg-forest-50' : 'border-earth-100 hover:border-earth-200'}`}>
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="RAZORPAY"
-                  checked={paymentMethod === 'RAZORPAY'}
-                  onChange={() => setPaymentMethod('RAZORPAY')}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-earth-700">Pay Online</span>
-                  <span className="block text-xs text-earth-500 mt-1">Secure payment through Razorpay.</span>
-                </span>
-              </label>
-            </div>
-          </div>
-
           {/* Coupon */}
           <div className="card p-6">
             <h2 className="font-semibold text-earth-700 mb-3">Coupon Code</h2>
@@ -315,17 +224,37 @@ export default function CheckoutPage() {
               </div>
             </div>
 
+            <div className="mb-5 space-y-2">
+              <p className="text-sm font-medium text-earth-700">Payment method</p>
+              <label className={`flex items-start gap-3 p-3 rounded-lg border-2 cursor-pointer ${paymentMethod === 'ONLINE' ? 'border-forest-500 bg-forest-50' : 'border-earth-100'}`}>
+                <input type="radio" name="pay" checked={paymentMethod === 'ONLINE'} onChange={() => setPaymentMethod('ONLINE')} className="mt-1" />
+                <span className="text-sm">
+                  {isMock ? 'Online payment' : 'Pay online (Razorpay)'}
+                  {isMock && <span className="ml-2 badge badge-gold">TEST MODE</span>}
+                  <span className="block text-xs text-earth-500">{isMock ? 'Simulated payment — no real card or bank details are collected.' : 'Cards, UPI, netbanking'}</span>
+                </span>
+              </label>
+              {paymentMethod === 'ONLINE' && isMock && (
+                <label className="flex items-center gap-2 text-xs text-earth-500 pl-1">
+                  <input type="checkbox" checked={simulateFailure} onChange={(e) => setSimulateFailure(e.target.checked)} />
+                  Simulate a failed payment (for testing)
+                </label>
+              )}
+              <label className={`flex items-start gap-3 p-3 rounded-lg border-2 cursor-pointer ${paymentMethod === 'COD' ? 'border-forest-500 bg-forest-50' : 'border-earth-100'}`}>
+                <input type="radio" name="pay" checked={paymentMethod === 'COD'} onChange={() => setPaymentMethod('COD')} className="mt-1" />
+                <span className="text-sm">Cash on delivery<span className="block text-xs text-earth-500">Pay when your order arrives.</span></span>
+              </label>
+            </div>
+
             <button
               onClick={placeOrder}
-              disabled={!selectedAddressId || isPlacingOrder}
+              disabled={!selectedAddressId}
               className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isPlacingOrder
-                ? 'Processing...'
-                : paymentMethod === 'COD' ? 'Place COD Order' : 'Place Order & Pay'}
+              {paymentMethod === 'COD' ? 'Place Order' : 'Place Order & Pay'}
             </button>
             <p className="text-xs text-earth-500 text-center mt-3">
-              {paymentMethod === 'COD' ? 'No payment gateway required for this test order.' : 'Powered by Razorpay — secure checkout'}
+              {isMock && paymentMethod === 'ONLINE' ? 'Test payment — no real money is charged' : 'Secure checkout'}
             </p>
           </div>
         </div>

@@ -1,20 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
+import { Error as MongooseError } from 'mongoose';
+import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError';
 import { logger } from '../utils/logger';
 import { config } from '../config';
-import { Prisma } from '@prisma/client';
-import { ZodError } from 'zod';
 
-export const errorHandler = (
-  err: Error,
-  _req: Request,
-  res: Response,
-  _next: NextFunction
-) => {
-  logger.error(err);
-
-  // AppError (operational errors)
+/** Centralised error handler: every error leaves the API as { success:false, message, errors? }. */
+export const errorHandler = (err: any, _req: Request, res: Response, _next: NextFunction) => {
+  // Operational errors (thrown on purpose) are expected - log them quietly
   if (err instanceof AppError) {
+    logger.warn(`${err.statusCode} ${err.message}`);
     return res.status(err.statusCode).json({
       success: false,
       message: err.message,
@@ -22,36 +17,42 @@ export const errorHandler = (
     });
   }
 
-  // Zod validation errors
+  logger.error(err);
+
+  // Zod request validation
   if (err instanceof ZodError) {
     return res.status(400).json({
       success: false,
       message: 'Validation failed',
-      errors: err.errors.map((e) => ({
-        field: e.path.join('.'),
-        message: e.message,
-      })),
+      errors: err.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
     });
   }
 
-  // Prisma errors
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') {
-      const field = (err.meta?.target as string[])?.join(', ') || 'field';
-      return res.status(409).json({
-        success: false,
-        message: `${field} already exists`,
-      });
-    }
-    if (err.code === 'P2025') {
-      return res.status(404).json({
-        success: false,
-        message: 'Record not found',
-      });
-    }
+  // Mongoose schema validation
+  if (err instanceof MongooseError.ValidationError) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation failed',
+      errors: Object.values(err.errors).map((e) => ({ field: e.path, message: e.message })),
+    });
   }
 
-  // Default 500
+  // Malformed ObjectId in a URL/body (e.g. /api/products/abc)
+  if (err instanceof MongooseError.CastError) {
+    return res.status(400).json({ success: false, message: `Invalid ${err.path}` });
+  }
+
+  // Duplicate key (unique index)
+  if (err?.code === 11000) {
+    const field = Object.keys(err.keyPattern || err.keyValue || {}).join(', ') || 'field';
+    return res.status(409).json({ success: false, message: `${field} already exists` });
+  }
+
+  // Invalid JSON body
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, message: 'Invalid JSON body' });
+  }
+
   res.status(500).json({
     success: false,
     message: config.isDev ? err.message : 'Internal server error',

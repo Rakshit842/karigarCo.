@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { z } from 'zod';
-import { prisma } from '../config/database';
+import { User } from '../models';
 import { config } from '../config';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -13,7 +13,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 const registerSchema = z.object({
   firstName: z.string().min(2).max(50),
   lastName: z.string().min(2).max(50),
-  email: z.string().email(),
+  email: z.string().email().toLowerCase(),
   password: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
     message: 'Password must contain uppercase, lowercase, and number',
   }),
@@ -21,12 +21,12 @@ const registerSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email().toLowerCase(),
   password: z.string().min(1),
 });
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email().toLowerCase(),
 });
 
 const resetPasswordSchema = z.object({
@@ -41,23 +41,27 @@ const generateToken = (payload: { id: string; email: string; role: string }) => 
 export const register = asyncHandler(async (req: AuthRequest, res: Response, next: NextFunction) => {
   const data = registerSchema.parse(req.body);
 
-  const existing = await prisma.user.findUnique({ where: { email: data.email } });
+  const existing = await User.findOne({ email: data.email }).select('_id');
   if (existing) throw new AppError('Email already registered', 409);
 
   const passwordHash = await bcrypt.hash(data.password, 12);
   const emailVerifyToken = crypto.randomBytes(32).toString('hex');
 
-  const user = await prisma.user.create({
-    data: {
-      email: data.email,
-      passwordHash,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      phone: data.phone,
-      emailVerifyToken,
-    },
-    select: { id: true, email: true, firstName: true, lastName: true, role: true },
+  const created = await User.create({
+    email: data.email,
+    passwordHash,
+    firstName: data.firstName,
+    lastName: data.lastName,
+    phone: data.phone,
+    emailVerifyToken,
   });
+  const user = {
+    id: String(created._id),
+    email: created.email,
+    firstName: created.firstName,
+    lastName: created.lastName,
+    role: created.role,
+  };
 
   // Send verification email
   const verifyLink = `${config.frontendUrl}/verify-email?token=${emailVerifyToken}`;
@@ -77,20 +81,9 @@ export const register = asyncHandler(async (req: AuthRequest, res: Response, nex
 export const login = asyncHandler(async (req: AuthRequest, res: Response, next: NextFunction) => {
   const data = loginSchema.parse(req.body);
 
-  const user = await prisma.user.findUnique({
-    where: { email: data.email },
-    select: {
-      id: true,
-      email: true,
-      passwordHash: true,
-      firstName: true,
-      lastName: true,
-      role: true,
-      isActive: true,
-      isEmailVerified: true,
-      sellerProfile: { select: { id: true, status: true, shopName: true } },
-    },
-  });
+  const user = await User.findOne({ email: data.email })
+    .select('+passwordHash email firstName lastName role isActive isEmailVerified')
+    .populate({ path: 'sellerProfile', select: 'status shopName' });
 
   if (!user || !await bcrypt.compare(data.password, user.passwordHash)) {
     throw new AppError('Invalid email or password', 401);
@@ -99,10 +92,7 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response, next: 
   if (!user.isActive) throw new AppError('Account has been deactivated', 403);
 
   // Update last login
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { lastLoginAt: new Date() },
-  });
+  await User.updateOne({ _id: user._id }, { lastLoginAt: new Date() });
 
   const token = generateToken({ id: user.id, email: user.email, role: user.role });
 
@@ -124,7 +114,7 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response, next: 
         lastName: user.lastName,
         role: user.role,
         isEmailVerified: user.isEmailVerified,
-        sellerProfile: user.sellerProfile,
+        sellerProfile: user.sellerProfile ? (user.sellerProfile as any).toJSON() : null,
       },
     },
   });
@@ -139,13 +129,10 @@ export const verifyEmail = asyncHandler(async (req: AuthRequest, res: Response) 
   const { token } = req.query as { token: string };
   if (!token) throw new AppError('Verification token required', 400);
 
-  const user = await prisma.user.findFirst({ where: { emailVerifyToken: token } });
+  const user = await User.findOne({ emailVerifyToken: token }).select('_id');
   if (!user) throw new AppError('Invalid or expired verification token', 400);
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { isEmailVerified: true, emailVerifyToken: null },
-  });
+  await User.updateOne({ _id: user._id }, { isEmailVerified: true, $unset: { emailVerifyToken: 1 } });
 
   res.json({ success: true, message: 'Email verified successfully' });
 });
@@ -153,7 +140,7 @@ export const verifyEmail = asyncHandler(async (req: AuthRequest, res: Response) 
 export const forgotPassword = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { email } = forgotPasswordSchema.parse(req.body);
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await User.findOne({ email }).select('email firstName');
   // Always return success to prevent email enumeration
   if (!user) {
     return res.json({ success: true, message: 'If this email exists, a reset link has been sent' });
@@ -162,10 +149,7 @@ export const forgotPassword = asyncHandler(async (req: AuthRequest, res: Respons
   const resetToken = crypto.randomBytes(32).toString('hex');
   const expiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordResetToken: resetToken, passwordResetExpiry: expiry },
-  });
+  await User.updateOne({ _id: user._id }, { passwordResetToken: resetToken, passwordResetExpiry: expiry });
 
   const resetLink = `${config.frontendUrl}/reset-password?token=${resetToken}`;
   await sendEmail({
@@ -180,50 +164,26 @@ export const forgotPassword = asyncHandler(async (req: AuthRequest, res: Respons
 export const resetPassword = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { token, password } = resetPasswordSchema.parse(req.body);
 
-  const user = await prisma.user.findFirst({
-    where: {
-      passwordResetToken: token,
-      passwordResetExpiry: { gt: new Date() },
-    },
-  });
+  const user = await User.findOne({
+    passwordResetToken: token,
+    passwordResetExpiry: { $gt: new Date() },
+  }).select('_id');
 
   if (!user) throw new AppError('Invalid or expired reset token', 400);
 
   const passwordHash = await bcrypt.hash(password, 12);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash, passwordResetToken: null, passwordResetExpiry: null },
-  });
+  await User.updateOne(
+    { _id: user._id },
+    { passwordHash, $unset: { passwordResetToken: 1, passwordResetExpiry: 1 } }
+  );
 
   res.json({ success: true, message: 'Password reset successfully' });
 });
 
 export const getMe = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.user!.id },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      avatarUrl: true,
-      role: true,
-      isEmailVerified: true,
-      createdAt: true,
-      sellerProfile: {
-        select: {
-          id: true,
-          shopName: true,
-          slug: true,
-          status: true,
-          isVerified: true,
-          logoUrl: true,
-          craftSpecialization: true,
-        },
-      },
-    },
-  });
+  const user = await User.findById(req.user!.id)
+    .select('email firstName lastName phone avatarUrl role isEmailVerified createdAt')
+    .populate({ path: 'sellerProfile', select: 'shopName slug status isVerified logoUrl craftSpecialization' });
 
   if (!user) throw new AppError('User not found', 404);
   res.json({ success: true, data: { user } });

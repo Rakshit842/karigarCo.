@@ -1,7 +1,8 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { prisma } from '../config/database';
+import { User, Address, Order, Wishlist, Notification } from '../models';
+import { productJSON } from '../utils/serializers';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AuthRequest } from '../middleware/auth.middleware';
@@ -29,66 +30,56 @@ const addressSchema = z.object({
   isDefault: z.boolean().optional(),
 });
 
+const PROFILE_FIELDS = 'email firstName lastName phone avatarUrl role isEmailVerified createdAt';
+
 export const getProfile = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.user!.id },
-    select: {
-      id: true, email: true, firstName: true, lastName: true,
-      phone: true, avatarUrl: true, role: true, isEmailVerified: true, createdAt: true,
-    },
-  });
+  const user = await User.findById(req.user!.id).select(PROFILE_FIELDS);
   if (!user) throw new AppError('User not found', 404);
   res.json({ success: true, data: { user } });
 });
 
 export const updateProfile = asyncHandler(async (req: AuthRequest, res: Response) => {
   const data = updateProfileSchema.parse(req.body);
-  const user = await prisma.user.update({
-    where: { id: req.user!.id },
-    data,
-    select: {
-      id: true, email: true, firstName: true, lastName: true,
-      phone: true, avatarUrl: true, role: true,
-    },
-  });
+  const found = await User.findById(req.user!.id);
+  if (!found) throw new AppError('User not found', 404);
+  found.set(data);
+  await found.save(); // runs schema validators
+  const user = await User.findById(req.user!.id).select('email firstName lastName phone avatarUrl role');
   res.json({ success: true, data: { user } });
 });
 
 export const changePassword = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
-  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+  const user = await User.findById(req.user!.id).select('+passwordHash');
   if (!user) throw new AppError('User not found', 404);
 
   const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
   if (!isValid) throw new AppError('Current password is incorrect', 400);
 
-  const passwordHash = await bcrypt.hash(newPassword, 12);
-  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  user.passwordHash = await bcrypt.hash(newPassword, 12);
+  await user.save();
 
   res.json({ success: true, message: 'Password changed successfully' });
 });
 
 export const getAddresses = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const addresses = await prisma.address.findMany({
-    where: { userId: req.user!.id },
-    orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
-  });
+  const addresses = await Address.find({ userId: req.user!.id }).sort({ isDefault: -1, createdAt: -1 });
   res.json({ success: true, data: { addresses } });
 });
 
 export const addAddress = asyncHandler(async (req: AuthRequest, res: Response) => {
   const data = addressSchema.parse(req.body);
+  const userId = req.user!.id;
 
-  if (data.isDefault) {
-    await prisma.address.updateMany({
-      where: { userId: req.user!.id },
-      data: { isDefault: false },
-    });
+  // First address becomes the default automatically
+  const hasAny = await Address.exists({ userId });
+  const isDefault = data.isDefault || !hasAny;
+
+  if (isDefault) {
+    await Address.updateMany({ userId }, { isDefault: false });
   }
 
-  const address = await prisma.address.create({
-    data: { ...data, userId: req.user!.id },
-  });
+  const address = await Address.create({ ...data, isDefault, userId });
   res.status(201).json({ success: true, data: { address } });
 });
 
@@ -96,105 +87,80 @@ export const updateAddress = asyncHandler(async (req: AuthRequest, res: Response
   const { id } = req.params;
   const data = addressSchema.parse(req.body);
 
-  const existing = await prisma.address.findFirst({
-    where: { id, userId: req.user!.id },
-  });
+  const existing = await Address.findOne({ _id: id, userId: req.user!.id });
   if (!existing) throw new AppError('Address not found', 404);
 
   if (data.isDefault) {
-    await prisma.address.updateMany({
-      where: { userId: req.user!.id, id: { not: id } },
-      data: { isDefault: false },
-    });
+    await Address.updateMany({ userId: req.user!.id, _id: { $ne: id } }, { isDefault: false });
   }
 
-  const address = await prisma.address.update({ where: { id }, data });
-  res.json({ success: true, data: { address } });
+  existing.set(data);
+  await existing.save();
+  res.json({ success: true, data: { address: existing } });
 });
 
 export const deleteAddress = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
-  const existing = await prisma.address.findFirst({
-    where: { id, userId: req.user!.id },
-  });
+  const existing = await Address.findOne({ _id: id, userId: req.user!.id });
   if (!existing) throw new AppError('Address not found', 404);
 
-  await prisma.address.delete({ where: { id } });
+  await existing.deleteOne();
   res.json({ success: true, message: 'Address deleted' });
 });
 
 export const getOrders = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const orders = await prisma.order.findMany({
-    where: { userId: req.user!.id },
-    include: {
-      items: {
-        include: {
-          product: { select: { id: true, name: true, slug: true } },
-          seller: { select: { shopName: true } },
-        },
-      },
-      payment: { select: { status: true, method: true } },
-      address: true,
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+  const orders = await Order.find({ userId: req.user!.id })
+    .sort({ createdAt: -1 })
+    .populate({ path: 'items.product', select: 'name slug' })
+    .populate({ path: 'items.seller', select: 'shopName' })
+    .populate({ path: 'payment', select: 'status method' });
   res.json({ success: true, data: { orders } });
 });
 
 export const getOrderDetail = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const order = await prisma.order.findFirst({
-    where: { id: req.params.id, userId: req.user!.id },
-    include: {
-      items: {
-        include: {
-          product: {
-            include: { images: { where: { isPrimary: true }, take: 1 } },
-          },
-          seller: { select: { shopName: true, slug: true } },
-        },
-      },
-      payment: true,
-      address: true,
-    },
-  });
+  const order = await Order.findOne({ _id: req.params.id, userId: req.user!.id })
+    .populate({ path: 'items.product' })
+    .populate({ path: 'items.seller', select: 'shopName slug' })
+    .populate('payment');
   if (!order) throw new AppError('Order not found', 404);
-  res.json({ success: true, data: { order } });
+
+  // Primary image only on each item's product (same as before)
+  const json: any = order.toJSON();
+  json.items = (json.items || []).map((item: any) => ({
+    ...item,
+    product: item.product ? productJSON(item.product, { primaryOnly: true }) : item.product,
+  }));
+  res.json({ success: true, data: { order: json } });
 });
 
 export const getWishlist = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const wishlist = await prisma.wishlist.findUnique({
-    where: { userId: req.user!.id },
-    include: {
-      items: {
-        include: {
-          product: {
-            include: {
-              images: { where: { isPrimary: true }, take: 1 },
-              seller: { select: { shopName: true, slug: true } },
-              inventory: { select: { quantity: true } },
-            },
-          },
-        },
-      },
-    },
+  const wishlist = await Wishlist.findOne({ userId: req.user!.id }).populate({
+    path: 'items.product',
+    populate: [
+      { path: 'seller', select: 'shopName slug' },
+    ],
   });
-  res.json({ success: true, data: { items: wishlist?.items || [] } });
+  const items = [...(wishlist?.items || [])]
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+    .map((item: any) => {
+      const json = item.toJSON();
+      if (json.product) {
+        const p = productJSON(item.product, { primaryOnly: true });
+        p.inventory = { quantity: p.inventory?.quantity ?? 0 };
+        json.product = p;
+      }
+      return json;
+    });
+  res.json({ success: true, data: { items } });
 });
 
 export const getNotifications = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const notifications = await prisma.notification.findMany({
-    where: { userId: req.user!.id },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
+  const notifications = await Notification.find({ userId: req.user!.id }).sort({ createdAt: -1 }).limit(50);
   res.json({ success: true, data: { notifications } });
 });
 
 export const markNotificationRead = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
-  await prisma.notification.updateMany({
-    where: { id, userId: req.user!.id },
-    data: { isRead: true },
-  });
+  await Notification.updateOne({ _id: id, userId: req.user!.id }, { isRead: true });
   res.json({ success: true, message: 'Notification marked as read' });
 });

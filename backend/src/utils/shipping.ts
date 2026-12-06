@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { prisma } from '../config/database';
-import { asyncHandler } from '../utils/asyncHandler';
+import { asyncHandler } from './asyncHandler';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { Response } from 'express';
 

@@ -40,19 +40,15 @@ export default function Footer() {
             {/* Social */}
             <div className="flex gap-4 mt-5">
               {[
-                { icon: Instagram, href: 'https://www.instagram.com/karigarco._/', label: 'Instagram' },
+                { icon: Instagram, href: '#', label: 'Instagram' },
                 { icon: Facebook, href: '#', label: 'Facebook' },
                 { icon: Twitter, href: '#', label: 'Twitter' },
               ].map(({ icon: Icon, href, label }) => (
-                <a key={label} href={href} target={label === 'Instagram' ? '_blank' : undefined} rel={label === 'Instagram' ? 'noopener noreferrer' : undefined} aria-label={label} className="w-9 h-9 rounded-full border border-cream-600 flex items-center justify-center text-cream-400 hover:text-gold-400 hover:border-gold-400 transition-colors">
+                <a key={label} href={href} aria-label={label} className="w-9 h-9 rounded-full border border-cream-600 flex items-center justify-center text-cream-400 hover:text-gold-400 hover:border-gold-400 transition-colors">
                   <Icon size={16} />
                 </a>
               ))}
             </div>
-            <a href="mailto:karigarco11@gmail.com" className="mt-4 flex items-center gap-2 text-sm text-earth-600 hover:text-forest-600 transition-colors">
-              <Mail size={16} />
-              <span>karigarco11@gmail.com</span>
-            </a>
           </div>
 
           {/* Shop */}

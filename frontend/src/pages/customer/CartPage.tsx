@@ -84,7 +84,12 @@ export default function CartPage() {
                   <Link to={`/shop/${item.product.slug}`} className="text-sm font-medium text-earth-700 hover:text-forest-600 line-clamp-2 mb-1">
                     {item.product.name}
                   </Link>
-                  <p className="text-xs text-earth-500 mb-2">{item.product.seller?.shopName}</p>
+                  <p className="text-xs text-earth-500 mb-1">{item.product.seller?.shopName}</p>
+                  {item.selectedVariants && Object.keys(item.selectedVariants).length > 0 && (
+                    <p className="text-xs text-earth-600 mb-2">
+                      {Object.entries(item.selectedVariants).map(([k, v]) => `${k}: ${v}`).join(' · ')}
+                    </p>
+                  )}
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1 border border-earth-200 rounded-md">
                       <button
